@@ -35,6 +35,11 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/report.js" REPORT_JS)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/print.js" PRINT_JS)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/graticule.js" GRATICULE_JS)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/trajectory.js" TRAJECTORY_JS)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/trajectory-3d.js" TRAJECTORY_3D_HEX HEX)
+string(REGEX REPLACE "(..)" "0x\\1," TRAJECTORY_3D_BYTES "${TRAJECTORY_3D_HEX}")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/vendor/three/three.min.js" THREE_HEX HEX)
+string(REGEX REPLACE "(..)" "0x\\1," THREE_BYTES "${THREE_HEX}")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/vendor/three/LICENSE" THREE_LICENSE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/map-flight.js" MAP_FLIGHT_JS)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/vendor/lucide/play.svg" PLAY_ICON)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/vendor/lucide/pause.svg" PAUSE_ICON)
@@ -48,7 +53,7 @@ string(REPLACE "__PRINT_ICON__" "${PRINT_ICON}" VIEWER_HTML "${VIEWER_HTML}")
 string(REPLACE "__FIT_ICON__" "${FIT_ICON}" VIEWER_HTML "${VIEWER_HTML}")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/vendor/plotly/LICENSE" PLOTLY_LICENSE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/vendor/lucide/LICENSE" LUCIDE_LICENSE)
-string(REPLACE "__LICENSES__" "Plotly.js 3.1.0\n${PLOTLY_LICENSE}\nLucide 0.468.0\n${LUCIDE_LICENSE}" VIEWER_HTML "${VIEWER_HTML}")
+string(REPLACE "__LICENSES__" "Plotly.js 3.1.0\n${PLOTLY_LICENSE}\nLucide 0.468.0\n${LUCIDE_LICENSE}\nThree.js 0.160.1\n${THREE_LICENSE}" VIEWER_HTML "${VIEWER_HTML}")
 string(HEX "${VIEWER_HTML}" VIEWER_HTML_HEX)
 string(REGEX REPLACE "(..)" "0x\\1," VIEWER_HTML_BYTES "${VIEWER_HTML_HEX}")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/output/web/vendor/plotly/plotly.min.js" PLOTLY_HEX HEX)
@@ -56,7 +61,8 @@ string(REGEX REPLACE "(..)" "0x\\1," PLOTLY_BYTES "${PLOTLY_HEX}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     output/web/viewer.html output/web/report-common.css output/web/viewer.css
     output/web/viewer.js output/web/report.js output/web/print.js output/web/graticule.js output/web/vendor/plotly/plotly.min.js
-    output/web/trajectory.js output/web/map-flight.js
+    output/web/trajectory.js output/web/trajectory-3d.js output/web/map-flight.js
+    output/web/vendor/three/three.min.js output/web/vendor/three/LICENSE
     output/web/vendor/leaflet/leaflet.js output/web/vendor/leaflet/leaflet.css)
 configure_file(output/web/ViewerAssets.h.in generated/ViewerAssets.h @ONLY)
 
@@ -178,5 +184,7 @@ if(STREWN_BUILD_TESTS)
             COMMAND "${STREWN_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/GraticuleTest.cjs")
         add_test(NAME Strewn.Trajectory
             COMMAND "${STREWN_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/TrajectoryTest.cjs")
+        add_test(NAME Strewn.Trajectory3DImagery
+            COMMAND "${STREWN_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/Trajectory3DImageryTest.cjs")
     endif()
 endif()

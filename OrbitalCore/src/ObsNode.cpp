@@ -37,7 +37,7 @@ ObsNode::ObsNode()
       note1{' '},
       note2{' '},
       isInterstellar{false},
-      magBand{' '},
+      magBand{},
       catalogCode{' '}
 {
 }

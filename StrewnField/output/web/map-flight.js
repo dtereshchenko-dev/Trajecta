@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  function create({ map, L, palette, load, choose }) {
+  function create({ map, L, palette, load, choose, tiles = [], imageryUrl = null, terrain = null }) {
     const el = (id) => document.getElementById(id),
       controls = ['map-play', 'map-reset', 'map-time', 'map-rate', 'map-fit-flight'];
     el('map-flight-status').setAttribute('aria-live', 'off');
@@ -12,7 +12,8 @@
     pane.append(canvas);
     const markers = L.layerGroup().addTo(map);
     const profile = el('map-profile');
-    let profileView = null;
+    let spaceView = null;
+    let spaceUnavailable = false;
     let model = null,
       run = null,
       time = 0,
@@ -40,16 +41,13 @@
       el('map-time').value = String(time);
       el('map-clock').textContent = `${time.toFixed(2)} / ${model.end.toFixed(2)} s`;
       const airborne = drawn.filter((s) => !s.landed).length,
-        landed = drawn.length - airborne;
+        landed = drawn.length - airborne,
+        views = spaceView ? 'Ground + 3D projections' : '3D projection unavailable';
       el('map-flight-status').textContent =
-        `Run ${run.run_id} | ${model.tracks.length} / ${model.total} tracks | ${airborne} airborne, ${landed} landed representatives | Ground + side projections | Colour: mass (log) | Interpolated preview`;
+        `Run ${run.run_id} | ${model.tracks.length} / ${model.total} tracks | ${airborne} airborne, ${landed} landed representatives | ${views} | Colour: mass (log) | Interpolated preview`;
     }
     function draw() {
       canvas.style.display = visible && model ? 'block' : 'none';
-      if (!model) {
-        profile.width = profile.width;
-        profileView = null;
-      }
       if (!visible || !model || !el('map').clientWidth || !el('map').clientHeight)
         return;
       const size = map.getSize(),
@@ -69,15 +67,8 @@
         palette,
       );
       status();
-      const width = profile.clientWidth,
-        height = profile.clientHeight;
-      if (width && height) {
-        profile.width = Math.round(width * ratio);
-        profile.height = Math.round(height * ratio);
-        const side = profile.getContext('2d');
-        side.scale(ratio, ratio);
-        profileView = StrewnTrajectory.drawProfile(side, model, time, width, height, palette, drawn);
-      }
+      if (spaceView)
+        spaceView.render(drawn, time);
     }
     function clearDetails() {
       el('profile-details').hidden = true;
@@ -104,8 +95,10 @@
       else frameId = requestAnimationFrame(tick);
     }
     function fit() {
-      if (model && visible && el('map').clientWidth)
+      if (model && visible && el('map').clientWidth) {
         map.fitBounds(model.bounds, { padding: [45, 45], animate: false });
+        spaceView?.resetView();
+      }
     }
     function popup(marker) {
       const r = marker.row,
@@ -151,6 +144,7 @@
       pause();
       clearDetails();
       model = null;
+      if (spaceView) spaceView.setModel(null);
       drawn = [];
       markers.clearLayers();
       draw();
@@ -171,6 +165,29 @@
           result.threshold,
           run.entry,
         );
+        if (!spaceView && !spaceUnavailable) {
+          try {
+            spaceView = StrewnSpaceView.create(profile, {
+              palette,
+              tiles,
+              imageryUrl,
+              terrain,
+              onSelect: (item) => {
+                if (item.kind) seek(item.row[0]);
+                else pause();
+                const label = item.kind ? item.label :
+                  `Fragment #${item.track.id} | x${item.track.multiplicity}${item.landed ? ' | Landed' : ''}`;
+                el('profile-details').replaceChildren(popup({ ...item, label }));
+                el('profile-details').hidden = false;
+              },
+            });
+          } catch (error) {
+            spaceUnavailable = true;
+            el('profile-details').textContent = `3D view unavailable: ${error.message}`;
+            el('profile-details').hidden = false;
+          }
+        }
+        if (spaceView) spaceView.setModel(model);
         time = model.start;
         el('map-time').min = String(model.start);
         el('map-time').max = String(model.end);
@@ -249,34 +266,6 @@
           .openOn(map);
       }
     });
-    profile.onclick = (event) => {
-      if (!visible || !model || !profileView)
-        return;
-      let nearest = null,
-        distance = 13;
-      const candidates = [
-        ...drawn.map((s) => ({
-          row: s.row,
-          label: `Fragment #${s.track.id} | x${s.track.multiplicity}${s.landed ? ' | Landed' : ''}`,
-        })),
-        ...model.markers.filter((m) => m.kind !== 'height'),
-      ];
-      for (const candidate of candidates) {
-        const p = profileView.point(candidate.row),
-          d = Math.hypot(p.x - event.offsetX, p.y - event.offsetY);
-        if (d < distance) {
-          nearest = candidate;
-          distance = d;
-        }
-      }
-      if (nearest) {
-        if (nearest.kind)
-          seek(nearest.row[0]);
-        else pause();
-        el('profile-details').replaceChildren(popup(nearest));
-        el('profile-details').hidden = false;
-      }
-    };
     document.addEventListener('visibilitychange', () => {
       if (document.hidden)
         pause();

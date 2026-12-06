@@ -449,17 +449,24 @@ Height and breakup markers have event details. The dark-flight marker follows a
 displayed branch's configured air-speed threshold, not an observed end of light
 or a simulated flare. Old reports without coordinates require report regeneration.
 Animation is interactive-only and pauses when printing or leaving the map.
-Enabling Trajectory also shows a synchronized side projection (stacked below
-the map on narrow screens). Both views share the exact same particle states,
-time, selection and playback controls. Its horizontal coordinate is signed
-great-circle along-track distance from entry, using the initial ECEF velocity's
-horizontal heading. Lateral displacement is projected out; it is not unsigned
-ground range or cumulative path length. Older payloads without an entry velocity
-use the first nonzero parent-trace displacement; exactly vertical entries use
-an explicitly labelled northward projection. The vertical coordinate retains
-WGS84 height, including nonzero terrain endpoints. Axis ranges are fixed for the
-selected run and scaled independently. Side-view particles and breakup/dark-flight
-markers can be inspected; selecting an event seeks both views to that time.
+Enabling Trajectory also shows a synchronized 3D projection (stacked below the
+map on narrow screens). Both views use the same particle states and playback
+controls. The fixed projection shows signed along-entry and cross-entry distances
+on a spherical Earth, and WGS84 height, in kilometres. All axes use the same
+scale; the fixed orthographic view still foreshortens directions in depth. The
+surface samples the saved WGS84 terrain grid using bilinear interpolation and
+triangulates it without vertical exaggeration. Imagery is draped over the terrain
+where both are available. Online
+imagery is loaded when enabled for the map, with embedded tiles as fallback. Older
+reports without terrain show a plane at zero height. This is a local map projection,
+so distances and angles are approximate over long spans.
+Positive cross-entry distance is to the right of the entry direction. Drag the
+projection to pan and use the mouse wheel to zoom; Fit trajectory resets both
+views. The camera orientation remains fixed.
+Older payloads without an entry velocity use the first nonzero parent-trace
+displacement; exactly vertical entries use northward and eastward directions.
+Particles and breakup/dark-flight markers can be inspected; selecting an event
+seeks both views to that time. The projection requires WebGL.
 
 Wind direction uses a polar plot: north at the top, clockwise bearings TO, radial
 WGS84 height in kilometres, and colour for horizontal wind speed in m/s. Calm

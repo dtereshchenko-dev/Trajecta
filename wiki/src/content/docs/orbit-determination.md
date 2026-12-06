@@ -84,9 +84,10 @@ neither is a complete physical uncertainty. See
 it is not the predicted distance at a future encounter. **PHA status** is a
 classification based on the available orbital and brightness information,
 not an impact prediction. **All planets** opens the corresponding MOID table.
-For a nominal trajectory that crosses the checked Earth boundary, a
-**Nominal Earth entry** block may also show its time and coordinates; the
-boundary altitude is displayed with the result.
+For a nominal trajectory that enters the 50 km Earth boundary within 60 days
+after the last accepted observation, a **Nominal Earth entry** block shows the
+time and coordinates. Absence of this block does not rule out an impact outside
+that interval. If the check fails, the solution displays the error.
 
 ## Covariance
 

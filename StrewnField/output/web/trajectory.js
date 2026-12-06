@@ -86,15 +86,52 @@
     };
   }
   function projectProfile(geometry, row) {
+    const p = projectSpace(geometry, row);
+    return { x: p.x, y: p.y };
+  }
+  function projectSpace(geometry, row) {
     const rad = Math.PI / 180,
       lat = row[5] * rad,
       lat0 = geometry.latitude * rad,
       dl = deltaLongitude(geometry.longitude, row[6]) * rad;
     const east = Math.cos(lat) * Math.sin(dl),
-      north = Math.cos(lat0) * Math.sin(lat) - Math.sin(lat0) * Math.cos(lat) * Math.cos(dl);
-    const dot = Math.sin(lat0) * Math.sin(lat) + Math.cos(lat0) * Math.cos(lat) * Math.cos(dl);
-    // Signed great-circle along-track distance; lateral wind drift is projected out.
-    return { x: 6371.0088 * Math.atan2(east * geometry.east + north * geometry.north, dot), y: row[1] };
+      north = Math.cos(lat0) * Math.sin(lat) - Math.sin(lat0) * Math.cos(lat) * Math.cos(dl),
+      dot = Math.sin(lat0) * Math.sin(lat) + Math.cos(lat0) * Math.cos(lat) * Math.cos(dl),
+      lateral = east * geometry.north - north * geometry.east;
+    // Signed great-circle along-track and cross-track distances.
+    return {
+      x: 6371.0088 * Math.atan2(east * geometry.east + north * geometry.north, dot),
+      y: row[1],
+      z: 6371.0088 * Math.asin(Math.max(-1, Math.min(1, lateral))),
+    };
+  }
+  function unprojectSpace(geometry, x, z) {
+    const rad = Math.PI / 180, lat0 = geometry.latitude * rad,
+      along = x / 6371.0088, across = z / 6371.0088,
+      forward = Math.cos(across) * Math.sin(along), lateral = Math.sin(across),
+      dot = Math.cos(across) * Math.cos(along),
+      east = forward * geometry.east + lateral * geometry.north,
+      north = forward * geometry.north - lateral * geometry.east,
+      lat = Math.asin(Math.max(-1, Math.min(1, Math.sin(lat0) * dot + Math.cos(lat0) * north))),
+      lon = geometry.longitude * rad + Math.atan2(east, Math.cos(lat0) * dot - Math.sin(lat0) * north);
+    return { latitude: lat / rad, longitude: ((lon / rad + 540) % 360) - 180 };
+  }
+  function terrainHeight(terrain, latitude, longitude) {
+    if (!terrain) return null;
+    function locate(axis, value) {
+      if (axis.length === 1) return { low: 0, high: 0, f: 0 };
+      if (value < axis[0] - 1e-9 || value > axis.at(-1) + 1e-9) return null;
+      const index = Math.max(0, Math.min(axis.length - 1, (value - axis[0]) / (axis[1] - axis[0]))),
+        low = Math.min(Math.floor(index), axis.length - 2);
+      return { low, high: low + 1, f: index - low };
+    }
+    const lat = locate(terrain.latitudes_deg, latitude), lon = locate(terrain.longitudes_deg, longitude);
+    if (!lat || !lon) return null;
+    const width = terrain.longitudes_deg.length, heights = terrain.heights_wgs84_m,
+      h = (i, j) => heights[i * width + j],
+      a = h(lat.low, lon.low) + lon.f * (h(lat.low, lon.high) - h(lat.low, lon.low)),
+      b = h(lat.high, lon.low) + lon.f * (h(lat.high, lon.high) - h(lat.high, lon.low));
+    return a + lat.f * (b - a);
   }
   function prepare(flight, values, stride, limit = 120, threshold = 3, entry = null) {
     if (!flight?.verified || stride < 7)
@@ -224,7 +261,9 @@
       })
       .filter(Boolean);
   }
-  function drawScene(ctx, model, time, point, palette, particles, light = false) {
+  function draw(ctx, model, time, mapPoint, palette) {
+    const particles = frame(model, time),
+      point = (row) => mapPoint(row[5], row[6]);
     ctx.save();
     for (const track of model.tracks) {
       ctx.beginPath();
@@ -234,14 +273,7 @@
           ctx.lineTo(p.x, p.y);
         else ctx.moveTo(p.x, p.y);
       });
-      ctx.strokeStyle =
-        track.generation === 0
-          ? light
-            ? '#85652f'
-            : '#fff2bc'
-          : light
-            ? 'rgba(76,103,116,.18)'
-            : 'rgba(231,247,252,.32)';
+      ctx.strokeStyle = track.generation === 0 ? '#fff2bc' : 'rgba(231,247,252,.32)';
       ctx.lineWidth = track.generation === 0 ? 3 : 1;
       ctx.stroke();
     }
@@ -257,7 +289,7 @@
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(p.x, p.y);
-          ctx.strokeStyle = light ? '#496878' : '#fff9';
+          ctx.strokeStyle = '#fff9';
           ctx.lineWidth = 2;
           ctx.stroke();
         }
@@ -266,108 +298,15 @@
       ctx.arc(p.x, p.y, radius, 0, 2 * Math.PI);
       ctx.fillStyle = `rgb(${palette(fraction).join(',')})`;
       ctx.fill();
-      ctx.strokeStyle = state.landed || light ? '#213f48' : '#fff';
+      ctx.strokeStyle = state.landed ? '#213f48' : '#fff';
       ctx.lineWidth = state.landed ? 1 : 1.5;
       ctx.stroke();
     }
     ctx.restore();
     return particles;
   }
-  function draw(ctx, model, time, point, palette) {
-    return drawScene(ctx, model, time, (r) => point(r[5], r[6]), palette, frame(model, time));
-  }
-  function profileTicks(min, max, count) {
-    const raw = (max - min) / count,
-      base = 10 ** Math.floor(Math.log10(raw)),
-      scaled = raw / base;
-    const step = (scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10) * base,
-      values = [];
-    for (let i = Math.ceil(min / step); i * step <= max; i++) values.push(i * step);
-    return { values, digits: Math.max(0, -Math.floor(Math.log10(step))) };
-  }
-  function drawProfile(ctx, model, time, width, height, palette, particles = frame(model, time)) {
-    const g = model.profile,
-      left = 56,
-      right = width - 18,
-      top = 40,
-      bottom = height - 54;
-    const point = (row) => {
-      const p = projectProfile(g, row);
-      return {
-        x: left + ((p.x - g.xmin) / (g.xmax - g.xmin)) * (right - left),
-        y: bottom - ((p.y - g.ymin) / (g.ymax - g.ymin)) * (bottom - top),
-      };
-    };
-    ctx.save();
-    ctx.fillStyle = '#101415';
-    ctx.fillRect(0, 0, width, height);
-    ctx.font = '12px Arial';
-    ctx.lineWidth = 1;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#9daead';
-    ctx.fillText('WGS84 height / km', left, 20);
-    const xs = profileTicks(g.xmin, g.xmax, width < 450 ? 4 : 6),
-      ys = profileTicks(g.ymin, g.ymax, 6);
-    for (const v of xs.values) {
-      const x = left + ((v - g.xmin) / (g.xmax - g.xmin)) * (right - left);
-      ctx.beginPath();
-      ctx.moveTo(x, top);
-      ctx.lineTo(x, bottom);
-      ctx.strokeStyle = '#283333';
-      ctx.stroke();
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#9daead';
-      ctx.fillText(v.toFixed(xs.digits), x, bottom + 18);
-    }
-    for (const v of ys.values) {
-      const y = bottom - ((v - g.ymin) / (g.ymax - g.ymin)) * (bottom - top);
-      ctx.beginPath();
-      ctx.moveTo(left, y);
-      ctx.lineTo(right, y);
-      ctx.strokeStyle = '#283333';
-      ctx.stroke();
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#9daead';
-      ctx.fillText(v.toFixed(ys.digits), left - 9, y + 4);
-    }
-    ctx.strokeStyle = '#647472';
-    ctx.beginPath();
-    ctx.moveTo(left, top);
-    ctx.lineTo(left, bottom);
-    ctx.lineTo(right, bottom);
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#9daead';
-    ctx.fillText(
-      g.hasHeading ? 'Along-entry distance / km' : 'Northward distance / km',
-      (left + right) / 2,
-      height - 13,
-    );
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(left, top, right - left, bottom - top);
-    ctx.clip();
-    drawScene(ctx, model, time, point, palette, particles);
-    for (const marker of model.markers)
-      if (marker.kind !== 'height') {
-        const p = point(marker.row);
-        ctx.strokeStyle =
-          marker.row[0] <= time ? (marker.kind === 'breakup' ? '#e5ac59' : '#56c5a8') : '#9bacb3';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        if (marker.kind === 'breakup') {
-          ctx.moveTo(p.x - 4, p.y - 4);
-          ctx.lineTo(p.x + 4, p.y + 4);
-          ctx.moveTo(p.x - 4, p.y + 4);
-          ctx.lineTo(p.x + 4, p.y - 4);
-        } else ctx.arc(p.x, p.y, 4, 0, 2 * Math.PI);
-        ctx.stroke();
-      }
-    ctx.restore();
-    ctx.restore();
-    return { point, particles };
-  }
-  const api = { prepare, at, frame, crossing, draw, profileGeometry, projectProfile, drawProfile };
+  const api = { prepare, at, frame, crossing, draw, profileGeometry, projectProfile, projectSpace,
+    unprojectSpace, terrainHeight };
   if (typeof module === 'object' && module.exports)
     module.exports = api;
   else root.StrewnTrajectory = api;

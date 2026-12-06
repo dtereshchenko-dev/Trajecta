@@ -379,26 +379,28 @@ const context = {
   console,
 };
 (async () => {
+  let spaceModel = null, spaceStates = null, spaceTime = null, spaceSelect = null, spaceOptions = null,
+    profileFrames = 0, spaceResets = 0;
+  context.StrewnSpaceView = {
+    create: (_canvas, options) => {
+      spaceSelect = options.onSelect;
+      spaceOptions = options;
+      return {
+        setModel: (model) => { spaceModel = model; },
+        render: (states, time) => { spaceStates = states; spaceTime = time; profileFrames++; },
+        resetView: () => { spaceResets++; },
+      };
+    },
+  };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../output/web/graticule.js'), 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../output/web/trajectory.js'), 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../output/web/map-flight.js'), 'utf8'), context);
-  let lastGround = null,
-    lastProfile = null,
-    profileFrames = 0;
-  const drawGround = context.StrewnTrajectory.draw,
-    drawProfile = context.StrewnTrajectory.drawProfile;
+  let lastGround = null;
+  const drawGround = context.StrewnTrajectory.draw;
   context.StrewnTrajectory.draw = (...args) => {
     const states = drawGround(...args);
     lastGround = { model: args[1], time: args[2], states };
     return states;
-  };
-  context.StrewnTrajectory.drawProfile = (...args) => {
-    assert.equal(args[1], lastGround.model);
-    assert.equal(args[2], lastGround.time);
-    assert.equal(args[6], lastGround.states);
-    profileFrames++;
-    lastProfile = drawProfile(...args);
-    return lastProfile;
   };
   let grids = 0;
   const drawGrid = context.StrewnGraticule.draw;
@@ -581,11 +583,20 @@ const context = {
     await elements.get('trajectory').onchange();
     assert.equal(elements.get('map-playback').hidden, false);
     assert.equal(elements.get('map-play').disabled, false);
-    assert.ok(elements.get('map-flight-status').textContent.includes('Ground + side projections'));
+    assert.ok(elements.get('map-flight-status').textContent.includes('Ground + 3D projections'));
     assert.equal(elements.get('profile-view').hidden, false);
     assert.equal(elements.get('map-ground-title').hidden, false);
     assert.ok(elements.get('map-views').classList.contains('two-plane'));
     assert.ok(profileFrames > 0);
+    assert.equal(spaceModel, lastGround.model);
+    assert.equal(JSON.stringify(spaceOptions.tiles), JSON.stringify(data.tiles));
+    assert.equal(JSON.stringify(spaceOptions.terrain), JSON.stringify(data.terrain ?? null));
+    assert.equal(Boolean(spaceOptions.imageryUrl), online, '3D must respect the map imagery and offline settings');
+    assert.equal(spaceStates, lastGround.states, '3D must use the same states as the ground projection');
+    assert.equal(spaceTime, lastGround.time);
+    const previousResets = spaceResets;
+    elements.get('map-fit-flight').onclick();
+    assert.equal(spaceResets, previousResets + 1, 'Fit trajectory must reset the 3D view');
     const step = (now) => {
       const jobs = [...animationQueue.values()];
       animationQueue.clear();
@@ -626,8 +637,7 @@ const context = {
     elements.get('map-time').oninput();
     assert.ok(elements.get('map-flight-status').textContent.includes('0 airborne'));
     if (lastGround.states.length) {
-      const point = lastProfile.point(lastGround.states[0].row);
-      elements.get('map-profile').onclick({ offsetX: point.x, offsetY: point.y });
+      spaceSelect(lastGround.states[0]);
       assert.equal(elements.get('profile-details').hidden, false);
       assert.ok(elements.get('profile-details').children[0].children[0].textContent.includes('Fragment'));
     }
@@ -636,8 +646,7 @@ const context = {
     assert.equal(elements.get('profile-details').hidden, true);
     const breakup = lastGround.model.markers.find((m) => m.kind === 'breakup');
     if (breakup) {
-      const point = lastProfile.point(breakup.row);
-      elements.get('map-profile').onclick({ offsetX: point.x, offsetY: point.y });
+      spaceSelect(breakup);
       assert.equal(lastGround.time, breakup.row[0]);
       assert.equal(elements.get('profile-details').hidden, false);
       assert.ok(elements.get('profile-details').children[0].children[0].textContent.includes('Breakup'));

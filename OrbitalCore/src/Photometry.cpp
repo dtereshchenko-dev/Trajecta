@@ -36,23 +36,46 @@ namespace orbital_core::photometry {
 
 		bool positiveFinite(double value) noexcept { return std::isfinite(value) && value > 0.0; }
 
-		std::optional<double> bandToVCorrection(char band) noexcept
+		std::optional<char> surveyBandEquivalent(std::string_view band) noexcept
+		{
+			if (band.size() != 2)
+				return std::nullopt;
+			if ((band[0] == 'P' && std::string_view("grizwy").find(band[1]) != std::string_view::npos) ||
+			    (band[0] == 'S' && std::string_view("griz").find(band[1]) != std::string_view::npos))
+				return band[1];
+			return std::nullopt;
+		}
+
+		std::optional<double> bandToVCorrection(std::string_view band) noexcept
 		{
 			struct BandShift {
-				char band;
+				std::string_view band;
 				double correction;
 			};
 
-			static constexpr std::array<BandShift, 22> shifts{{
-			    {' ', -0.80}, {'B', -0.80}, {'c', -0.05}, {'C', 0.40}, {'g', -0.28}, {'G', 0.28},
-			    {'H', 0.00},  {'i', 0.39},  {'I', 0.80},  {'J', 1.10}, {'K', 1.70},  {'L', 0.20},
-			    {'o', 0.33},  {'r', 0.23},  {'R', 0.40},  {'u', 2.50}, {'U', 1.10},  {'w', 0.16},
-			    {'y', 0.36},  {'Y', 0.70},  {'z', 0.37},  {'V', 0.00},
-			}};
+			// MPC mag-band API snapshot, 2026-12-06; blank retains the OrbFit convention.
+			static constexpr auto shifts = std::to_array<BandShift>({
+			    {"", -0.80}, {" ", -0.80}, {"B", -0.80}, {"c", -0.05}, {"C", 0.40},
+			    {"g", -0.28}, {"G", 0.28}, {"H", 1.40}, {"i", 0.39}, {"I", 0.80},
+			    {"J", 1.20}, {"K", 1.70}, {"L", 0.20}, {"o", 0.33}, {"r", 0.23},
+			    {"R", 0.40}, {"u", -2.50}, {"U", -1.30}, {"w", 0.16}, {"W", 0.40},
+			    {"y", 0.36}, {"Y", 0.70}, {"z", 0.37}, {"V", 0.00}, {"v", 0.00},
+			    // Exact ADES names for the corresponding ATLAS and Johnson-Cousins bands.
+			    {"Ac", -0.05}, {"Ao", 0.33}, {"Bj", -0.80}, {"Vj", 0.00},
+			    {"Rc", 0.40}, {"Ic", 0.80}, {"Uj", -1.30},
+			    {"Lu", -1.886848}, {"Lg", -0.372312}, {"Lr", 0.160365},
+			    {"Li", 0.315239}, {"Lz", 0.305652}, {"Ly", 0.315260},
+			});
 
 			for (const auto& shift : shifts) {
 				if (shift.band == band)
 					return shift.correction;
+			}
+			if (const auto equivalent = surveyBandEquivalent(band)) {
+				for (const auto& shift : shifts) {
+					if (shift.band.size() == 1 && shift.band.front() == *equivalent)
+						return shift.correction;
+				}
 			}
 
 			return std::nullopt;
@@ -191,7 +214,7 @@ namespace orbital_core::photometry {
 				++result.unknownTypeCount;
 				continue;
 			}
-			const auto correction = (obs.magBand == 'N' || obs.magBand == 'T') ? std::optional<double>{0.0}
+			const auto correction = (obs.magBand == "N" || obs.magBand == "T") ? std::optional<double>{0.0}
 			                                                                   : bandToVCorrection(obs.magBand);
 			if (!correction)
 				continue;
@@ -234,7 +257,7 @@ namespace orbital_core::photometry {
 		if (!component.absoluteMagnitude)
 			return result;
 		const auto correction =
-		    (obs.magBand == 'N' || obs.magBand == 'T') ? std::optional<double>{0.0} : bandToVCorrection(obs.magBand);
+		    (obs.magBand == "N" || obs.magBand == "T") ? std::optional<double>{0.0} : bandToVCorrection(obs.magBand);
 		const auto predicted = cometMagnitude(*component.absoluteMagnitude, component.slope, obs.helioDistAu,
 		                                      obs.geoDistAu, obs.phaseAngleRad, component.phaseCoefficient);
 		if (!correction || !predicted)
@@ -291,6 +314,22 @@ namespace orbital_core::photometry {
 		}
 
 		return std::string(6, ' ');
+	}
+
+	std::string formatMagnitude(double magnitude, std::string_view band, std::string_view magnitudeText)
+	{
+		char legacyBand = '?';
+		if (band.empty())
+			legacyBand = ' ';
+		else if (band.size() == 1)
+			legacyBand = band.front();
+		else if (const auto equivalent = surveyBandEquivalent(band))
+			legacyBand = *equivalent;
+		else if (band == "Ac" || band == "Ao")
+			legacyBand = band.back();
+		else if (band == "Bj" || band == "Vj" || band == "Uj" || band == "Rc" || band == "Ic")
+			legacyBand = band.front();
+		return formatMagnitude(magnitude, legacyBand, magnitudeText);
 	}
 
 	std::optional<double> visualMagnitude(double absoluteMagnitude, double slopeG, double heliocentricAu,

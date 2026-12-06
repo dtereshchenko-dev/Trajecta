@@ -163,7 +163,7 @@ namespace orbital_core::hazard {
 			                                {"earth_position_au", vector(p.earthR)},
 			                                {"observer_offset_ecliptic_au", vector(p.observerOffsetEclAu)},
 			                                {"mag", o.MAG},
-			                                {"band", std::string(1, o.magBand)},
+				                                {"band", o.magBand},
 			                                {"mag_sigma", o.rmsMag},
 			                                {"longitude", o.longitude},
 			                                {"cos_phi", o.cosPhi},

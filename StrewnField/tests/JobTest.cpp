@@ -544,6 +544,9 @@ namespace {
 		EXPECT_EQ(content.find("time<model.firstBreakup+5"), std::string::npos);
 		EXPECT_NE(content.find("<option value=\"1\">1x</option>"), std::string::npos);
 		const auto view = reportData(content);
+		std::ifstream environmentStream(spec.outputDirectory / "environment.json");
+		const auto savedEnvironment = Json::parse(environmentStream);
+		EXPECT_EQ(view["terrain"], savedEnvironment["terrain"]);
 		EXPECT_EQ(view["entry_summary"]["positive_weight_entries"], 1);
 		EXPECT_EQ(view["entry_summary"]["time_sigma_s"], nullptr);
 		EXPECT_NEAR(view["entry_summary"]["latitude_deg"]["mean"].get<double>(), 49.8, 1e-9);
@@ -863,9 +866,12 @@ namespace {
 		EXPECT_NE(html.find(".semilinear-key"), std::string::npos);
 		EXPECT_EQ(html.find("__PRINT_JS__"), std::string::npos);
 		EXPECT_EQ(html.find("__TRAJECTORY_JS__"), std::string::npos);
+		EXPECT_EQ(html.find("__THREE_JS__"), std::string::npos);
+		EXPECT_EQ(html.find("__TRAJECTORY_3D_JS__"), std::string::npos);
 		EXPECT_EQ(html.find("__MAP_FLIGHT_JS__"), std::string::npos);
 		EXPECT_EQ(html.find("__PLAY_ICON__"), std::string::npos);
 		EXPECT_NE(html.find("StrewnMapFlight.create"), std::string::npos);
+		EXPECT_NE(html.find("StrewnSpaceView.create"), std::string::npos);
 		EXPECT_NE(html.find("id=\"print-pages\""), std::string::npos);
 		EXPECT_NE(html.find("StrewnPrint.prepare"), std::string::npos);
 		EXPECT_EQ(html.find("__DATA__"), std::string::npos);

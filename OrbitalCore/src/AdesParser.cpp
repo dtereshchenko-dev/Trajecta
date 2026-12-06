@@ -42,18 +42,6 @@ namespace orbital_core::ades {
 			return obs::Technique::Unknown;
 		}
 
-		[[nodiscard]] char photometricBand(std::string_view band) noexcept
-		{
-			if (band.empty())
-				return ' ';
-			if (band.size() > 1 &&
-			    (((band[0] == 'P' || band[0] == 'S') && std::string_view("grizwy").find(band[1]) != band.npos) ||
-			     (band[0] == 'A' && (band[1] == 'o' || band[1] == 'c')) ||
-			     (band[0] == 'G' && (band[1] == 'b' || band[1] == 'r'))))
-				return band[1];
-			return band.front();
-		}
-
 		[[nodiscard]] std::string trim(std::string_view text)
 		{
 			std::size_t begin = 0;
@@ -317,7 +305,7 @@ namespace orbital_core::ades {
 			if (const std::string* v = find(fields, "mag"))
 				data.magnitudeText = *v;
 			if (const std::string* v = find(fields, "band"))
-				data.magBand = photometricBand(*v);
+				data.magBand = trim(*v);
 			if (const std::string* v = find(fields, "nucMag")) {
 				if (*v == "1" || *v == "true" || *v == "True")
 					data.nuclearMagnitude = true;
@@ -325,8 +313,8 @@ namespace orbital_core::ades {
 			data.sourceFormat = "ADES";
 			if (const std::string* v = find(fields, "subFmt")) {
 				data.sourceFormat += " " + *v;
-				if (*v == "M92" && (data.magBand == 'N' || data.magBand == 'T')) {
-					const bool nuclear = data.magBand == 'N';
+				if (*v == "M92" && (data.magBand == "N" || data.magBand == "T")) {
+					const bool nuclear = data.magBand == "N";
 					const auto* flag = find(fields, "nucMag");
 					const bool explicitlyNonNuclear = flag && (*flag == "0" || *flag == "false" || *flag == "False");
 					if ((data.nuclearMagnitude && *data.nuclearMagnitude != nuclear) ||

@@ -45,6 +45,9 @@ namespace {
 			source.fit.fitEpochOrbit->setEpoch(2460000.5);
 			source.fit.fitEpochOrbit->setR({1.0 + 7000.0 / auKm, 0, 0});
 			source.fit.fitEpochOrbit->setV({-10.0 * 86400.0 / auKm / Constants::GAUSS_K, 0, 0});
+			source.observations.all.emplace_back();
+			source.observations.all.back().JD = 2460000.5;
+			source.observations.all.back().timeScale = orbital_core::time::Scale::TDB;
 			source.fit.uncertainty.fitParameterCovariance = Eigen::MatrixXd::Identity(6, 6) * 1e-22;
 			source.effectiveConfig.nbody.enabled = true;
 			source.effectiveConfig.nbody.planetMask = 0;
@@ -258,7 +261,7 @@ namespace {
 	{
 		source.fit.orbit = source.fit.fitEpochOrbit;
 		config.altitudeKm = 50;
-		const auto entry = hz::boundary::nearbyNominalEarthEntry(source.fit, source.effectiveConfig.nbody, {});
+		const auto entry = hz::boundary::nearbyNominalEarthEntry(source, {});
 		ASSERT_TRUE(entry);
 		const auto mc = hz::runIntervalMonteCarlo(source, config);
 		ASSERT_TRUE(mc.nominal.entry);
@@ -271,10 +274,92 @@ namespace {
 	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryDoesNotReportOutboundOrUnconvergedOrbit)
 	{
 		source.fit.orbit = source.fit.fitEpochOrbit;
-		source.fit.orbit->setV({10.0 * 86400.0 / auKm / Constants::GAUSS_K, 0, 0});
-		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source.fit, source.effectiveConfig.nbody, {}));
+		source.fit.orbit->setV({10.0 * 86400.0 / auKm / Constants::GAUSS_K,
+		                        30.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
+		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source, {}));
 		source.fit.converged = false;
-		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source.fit, source.effectiveConfig.nbody, {}));
+		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source, {}));
+	}
+
+	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryUsesFitEpochWhenDisplayOrbitIsOutbound)
+	{
+		source.fit.orbit = std::make_shared<Orbit>(*source.fit.fitEpochOrbit);
+		source.fit.orbit->setEpoch(2460001.5);
+		source.fit.orbit->setV({10.0 * 86400.0 / auKm / Constants::GAUSS_K, 0, 0});
+		config.altitudeKm = 50;
+		const auto entry = hz::boundary::nearbyNominalEarthEntry(source, {});
+		const auto mc = hz::runIntervalMonteCarlo(source, config);
+		ASSERT_TRUE(entry);
+		ASSERT_TRUE(mc.nominal.entry);
+		EXPECT_DOUBLE_EQ(entry->crossing.mjdTdb, mc.nominal.entry->mjdTdb);
+		EXPECT_DOUBLE_EQ(entry->crossing.latitudeDeg, mc.nominal.entry->latitudeDeg);
+		EXPECT_DOUBLE_EQ(entry->crossing.longitudeDeg, mc.nominal.entry->longitudeDeg);
+	}
+
+	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryUsesLastAcceptedObservation)
+	{
+		source.observations.all.emplace_back();
+		source.observations.all.back().JD = 2460003.5;
+		source.observations.all.back().timeScale = orbital_core::time::Scale::TDB;
+		source.fit.keptObsIndices = {0};
+		const auto entry = hz::boundary::nearbyNominalEarthEntry(source, {});
+		ASSERT_TRUE(entry);
+		EXPECT_GT(entry->crossing.mjdTdb, 60000.0);
+		EXPECT_LT(entry->crossing.mjdTdb, 60002.0);
+	}
+
+	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryFindsCrossingMoreThanTwoDaysAfterFitEpoch)
+	{
+		config.altitudeKm = 50;
+		const auto nominal = hz::runIntervalMonteCarlo(source, config);
+		ASSERT_TRUE(nominal.nominal.entry);
+		source.fit.orbit = std::make_shared<Orbit>(*source.fit.fitEpochOrbit);
+
+		NBodyPropagator propagator;
+		propagator.setPlanetMask(0);
+		propagator.setStepSize(.05);
+		propagator = propagator.forEncounterMonitoring(eph);
+		const auto earlier = propagator.propagateAllWithVelocityMjd(
+		    source.fit.fitEpochOrbit->getR(), source.fit.fitEpochOrbit->getV() * Constants::GAUSS_K, 60000.0,
+		    {59997.0}, source.fit.finalNonGrav);
+		ASSERT_EQ(earlier.size(), 1);
+		source.fit.fitEpochOrbit->setEpoch(2459997.5);
+		source.fit.fitEpochOrbit->setR(earlier.front().R);
+		source.fit.fitEpochOrbit->setV(earlier.front().V / Constants::GAUSS_K);
+		source.effectiveConfig.nbody.stepSize = .05;
+
+		const auto entry = hz::boundary::nearbyNominalEarthEntry(source, {});
+		ASSERT_TRUE(entry);
+		EXPECT_GT(entry->crossing.mjdTdb - source.fit.fitEpochOrbit->epochMjd(), 2.0);
+		EXPECT_NEAR(entry->crossing.mjdTdb, nominal.nominal.entry->mjdTdb, 1e-8);
+		EXPECT_NEAR(entry->crossing.latitudeDeg, nominal.nominal.entry->latitudeDeg, 1e-4);
+		EXPECT_NEAR(entry->crossing.longitudeDeg, nominal.nominal.entry->longitudeDeg, 1e-4);
+	}
+
+	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryFindsCrossingWithinSixtyDays)
+	{
+		source.effectiveConfig.nbody.stepSize = .05;
+		source.fit.fitEpochOrbit->setV({-10.0 * 86400.0 / auKm / Constants::GAUSS_K,
+		                                3.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
+		source.observations.all.front().JD = 2459941.5;
+		const auto entry = hz::boundary::nearbyNominalEarthEntry(source, {});
+		ASSERT_TRUE(entry);
+		EXPECT_NEAR(entry->crossing.mjdTdb, 60000.0006, 0.001);
+	}
+
+	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryDoesNotSearchBeyondSixtyDays)
+	{
+		source.effectiveConfig.nbody.stepSize = .05;
+		source.fit.fitEpochOrbit->setV({-10.0 * 86400.0 / auKm / Constants::GAUSS_K,
+		                                3.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
+		source.observations.all.front().JD = 2459939.5;
+		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source, {}));
+	}
+
+	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryReportsCrossingBeforeLastObservation)
+	{
+		source.observations.all.front().JD = 2460000.6;
+		EXPECT_THROW((void)hz::boundary::nearbyNominalEarthEntry(source, {}), std::runtime_error);
 	}
 
 	TEST_F(IntervalMonteCarloTest, LunarOrientationChangesCoordinatesNotPhysicalEvents)

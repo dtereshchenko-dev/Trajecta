@@ -650,6 +650,50 @@ TEST_F(ExporterRwoTest, PhotometryPreservesAdesBandSigmaAndFullPrecisionH)
 	EXPECT_TRUE(found);
 }
 
+TEST_F(ExporterRwoTest, FullAdesBandSurvivesRwoRoundTrip)
+{
+	for (const auto* band : {"Lu", "Lg", "Uj", "Pr", "Pw"}) {
+		auto row = addObservation("T12", 0.2);
+		auto& observation = observations.back();
+		observation.MAG = row.mag = 20.0;
+		observation.magBand = row.magBand = band;
+		observation.magString = "20.0";
+		row.helioDistAu = row.geoDistAu = 1.0;
+		fit.residuals.add(row);
+	}
+	ExportContext context;
+	context.objectName = "2020VV";
+	context.fitResult = &fit;
+	context.observations = observations;
+	context.rootDirectory = root;
+	const auto report = Exporter::save(context, {ExportProduct::Residuals});
+	std::ifstream file(report.directory / "weighted_residuals_rwo.txt");
+	const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+	std::string error;
+	const auto restored = obs::RwoReader{}.read(text, error);
+	ASSERT_EQ(restored.size(), observations.size()) << error;
+	for (std::size_t i = 0; i < observations.size(); ++i)
+		EXPECT_EQ(restored[i].magBand, observations[i].magBand);
+
+	std::string edited = text;
+	const auto row = edited.find("\n 2020VV");
+	ASSERT_NE(row, std::string::npos);
+	ASSERT_EQ(edited[row + 1 + 161], '?');
+	edited[row + 1 + 161] = 'r';
+	const auto inconsistent = obs::RwoReader{}.read(edited, error);
+	EXPECT_TRUE(inconsistent.empty());
+	EXPECT_NE(error.find("photometric band disagrees"), std::string::npos) << error;
+
+	edited = text;
+	const auto lastRow = edited.rfind("\n 2020VV");
+	ASSERT_NE(lastRow, std::string::npos);
+	ASSERT_EQ(edited[lastRow + 1 + 161], 'w');
+	edited[lastRow + 1 + 161] = 'r';
+	const auto changedPw = obs::RwoReader{}.read(edited, error);
+	EXPECT_TRUE(changedPw.empty());
+	EXPECT_NE(error.find("photometric band disagrees"), std::string::npos) << error;
+}
+
 TEST_F(ExporterRwoTest, CometResidualsUseCometLawAndDoNotClassifyUnknownMagnitudes)
 {
 	for (int i = 0; i < 3; ++i) {

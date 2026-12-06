@@ -2,6 +2,7 @@
 
 #include "orbital_core/ObsNode.h"
 #include "orbital_core/Constants.h"
+#include "orbital_core/Photometry.h"
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <stdexcept>
@@ -45,6 +46,7 @@ namespace orbital_core::obs {
 		    {"notes", obs.notes},
 		    {"note2", std::string(1, obs.note2)},
 		    {"magnitude", obs.magString},
+		    {"band", obs.magBand},
 		    {"rmsMag", obs.rmsMag},
 		    {"precision", {obs.hasTimeAccuracy, obs.timeAccuracyDays, obs.raAccuracyArcsec, obs.decAccuracyArcsec}},
 		    {"sigma", {obs.hasObserverSigma, obs.rmsRaArcsec, obs.rmsDecArcsec, obs.rmsCorr}},
@@ -157,6 +159,16 @@ namespace orbital_core::obs {
 			    std::abs(rover.heightMeters - obs.rovingObserver->heightMeters) > 0.051)
 				throw std::invalid_argument("Roving metadata disagrees with RWO position");
 			obs.rovingObserver = rover;
+		}
+		if (data.contains("band")) {
+			const auto band = data.at("band").get<std::string>();
+			if (!obs.magnitudeText.empty()) {
+				const auto encoded = photometry::formatMagnitude(1.0, band, "1.0");
+				const char actual = obs.magBand.empty() ? ' ' : obs.magBand.front();
+				if (encoded.back() != actual)
+					throw std::invalid_argument("RWO photometric band disagrees with input metadata");
+			}
+			obs.magBand = band;
 		}
 		obs.magnitudeText = data.at("magnitude").get<std::string>();
 		obs.rmsMag = finiteRwoNumber(data.at("rmsMag"));

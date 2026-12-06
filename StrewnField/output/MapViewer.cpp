@@ -64,10 +64,14 @@ namespace strewn::output {
 		        std::string(reinterpret_cast<const char*>(assets::script), sizeof(assets::script)));
 		replace(html, "__PLOTLY_JS__",
 		        std::string(reinterpret_cast<const char*>(assets::plotly), sizeof(assets::plotly)));
+		replace(html, "__THREE_JS__",
+		        std::string(reinterpret_cast<const char*>(assets::three), sizeof(assets::three)));
 		replace(html, "__REPORT_JS__", std::string(assets::reportScript));
 		replace(html, "__PRINT_JS__", std::string(assets::printScript));
 		replace(html, "__GRATICULE_JS__", std::string(assets::graticuleScript));
 		replace(html, "__TRAJECTORY_JS__", std::string(assets::trajectoryScript));
+		replace(html, "__TRAJECTORY_3D_JS__",
+		        std::string(reinterpret_cast<const char*>(assets::trajectory3dScript), sizeof(assets::trajectory3dScript)));
 		replace(html, "__MAP_FLIGHT_JS__", std::string(assets::mapFlightScript));
 		replace(html, "__TITLE__", escape(title));
 		replace(html, "__DATA__", json);

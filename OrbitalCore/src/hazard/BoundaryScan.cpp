@@ -3,36 +3,37 @@
 #include "orbital_core/hazard/SurfaceGeometry.h"
 #include "orbital_core/hazard/PlanetData.h"
 #include "orbital_core/SpkReader.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace orbital_core::hazard::boundary {
-	std::optional<NominalEarthEntry> nearbyNominalEarthEntry(const FitResult& fit, const NBodySettings& forces,
-	                                                         std::stop_token cancel)
+	std::optional<NominalEarthEntry> nearbyNominalEarthEntry(const FitPipelineResult& source, std::stop_token cancel)
 	{
-		if (!fit.converged || !fit.orbit || !forces.enabled)
+		const auto& fit = source.fit;
+		const auto& forces = source.effectiveConfig.nbody;
+		const auto& referenceOrbit = fit.fitEpochOrbit ? fit.fitEpochOrbit : fit.orbit;
+		if (!fit.converged || !referenceOrbit || !forces.enabled)
 			return std::nullopt;
+		if (source.observations.all.empty())
+			throw std::invalid_argument("Nominal entry search requires fitted observations");
+		double startMjd = -std::numeric_limits<double>::infinity();
+		for (const auto& observation : source.fittedObservations()) {
+			const double epoch = observation.epochMjdTdb();
+			if (!std::isfinite(epoch))
+				throw std::invalid_argument("Invalid fitted observation epoch");
+			startMjd = std::max(startMjd, epoch);
+		}
+		if (!std::isfinite(startMjd))
+			throw std::invalid_argument("Nominal entry search requires a fitted observation epoch");
 		auto* eph = getDefaultEphemerisSource();
 		if (!eph || !eph->isAvailable())
 			throw std::runtime_error("Planetary ephemerides are unavailable for nominal entry search");
-		const auto& orbit = *fit.orbit;
+		const auto& orbit = *referenceOrbit;
 		const double epoch = orbit.epochMjd();
 		const auto position = orbit.getR(), velocity = orbit.getV() * Constants::GAUSS_K;
-		const auto earth = eph->queryMjd(EphemerisPlanet::Earth, epoch);
-		const auto r = position - earth.R, v = velocity - earth.V;
-		const double distance = r.magnitude(), sunDistance = position.magnitude();
-		if (!std::isfinite(distance) || distance <= 0 || !std::isfinite(sunDistance) || sunDistance <= 0)
-			throw std::runtime_error("Invalid state for nominal entry search");
-		if (r.dot(v) >= 0 ||
-		    Constants::GM_EARTH_ALONE / std::pow(distance, 2.5) <= Constants::GM_SUN / std::pow(sunDistance, 2.5))
-			return std::nullopt;
 		constexpr double altitudeKm = 50.0;
-		const auto h = r.cross(v);
-		const auto eccentricity = v.cross(h) / Constants::GM_EARTH_ALONE - r / distance;
-		const double periapsis = h.dot(h) / (Constants::GM_EARTH_ALONE * (1 + eccentricity.magnitude()));
-		const double boundaryAu = (planetRadiusKm(Planet::Earth) + altitudeKm) / (Constants::AU_IN_METERS / 1000.0);
-		if (!std::isfinite(periapsis) || periapsis > boundaryAu)
-			return std::nullopt;
 		if (!std::isfinite(forces.stepSize) || forces.stepSize <= 0)
 			throw std::invalid_argument("Invalid accepted propagation step");
 		if (forces.useSb441 && (!getDefaultAsteroidSource() || !getDefaultAsteroidSource()->isAvailable()))
@@ -45,9 +46,27 @@ namespace orbital_core::hazard::boundary {
 		propagator.setTargetNaifId(forces.targetNaifId);
 		propagator.setInactiveInteriorMassPolicy(forces.inactiveInteriorMassPolicy);
 		propagator = propagator.forEncounterMonitoring(*eph);
-		const std::array<double, 6> state{position.x, position.y, position.z, velocity.x, velocity.y, velocity.z};
-		const auto result = search(state, epoch, fit.finalNonGrav, Planet::Earth, epoch, epoch + 2.0, altitudeKm,
+		std::array<double, 6> state{position.x, position.y, position.z, velocity.x, velocity.y, velocity.z};
+		double stateEpoch = epoch;
+		if (startMjd < epoch) {
+			std::vector<NBodyPropagator::StateVel> samples;
+			const auto earlier = propagator.propagateUntilSurfaceMjd(
+			    position, velocity, epoch, std::array{startMjd}, samples, EphemerisPlanet::Earth,
+			    planetRadiusKm(Planet::Earth), *eph, fit.finalNonGrav,
+			    NBodyPropagator::SurfaceShape::ReferenceEllipsoid, altitudeKm, cancel);
+			if (cancel.stop_requested())
+				throw std::runtime_error("Nominal entry search cancelled");
+			if (earlier.hitSurface)
+				throw std::runtime_error("Nominal trajectory intersects Earth between the last observation and fit epoch");
+			if (earlier.mjd != startMjd)
+				throw std::runtime_error("Incomplete propagation to the last observation");
+			state = {earlier.R.x, earlier.R.y, earlier.R.z, earlier.V.x, earlier.V.y, earlier.V.z};
+			stateEpoch = startMjd;
+		}
+		const auto result = search(state, stateEpoch, fit.finalNonGrav, Planet::Earth, startMjd, startMjd + 60.0, altitudeKm,
 		                           propagator, *eph, cancel);
+		if (result.beforeInterval)
+			throw std::runtime_error("Nominal trajectory enters Earth before the last fitted observation");
 		if (!result.entry)
 			return std::nullopt;
 		return NominalEarthEntry{altitudeKm, *result.entry};

@@ -62,6 +62,8 @@ namespace orbital_core::photometry {
 	                                     bool includedInFit = true);
 
 	ORBITAL_CORE_API std::string formatMagnitude(double magnitude, char band, std::string_view magnitudeText);
+	ORBITAL_CORE_API std::string formatMagnitude(double magnitude, std::string_view band,
+	                                             std::string_view magnitudeText);
 
 	ORBITAL_CORE_API std::optional<double> visualMagnitude(double absoluteMagnitude, double slopeG,
 	                                                       double heliocentricAu, double observerAu,

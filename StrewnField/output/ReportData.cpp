@@ -373,6 +373,9 @@ namespace strewn::output {
 		return {
 		    {"runs", std::move(runs)},
 		    {"entry_summary", entrySummary},
+		    {"terrain", {{"latitudes_deg", environment.terrainGrid().latitudesDeg},
+		                 {"longitudes_deg", environment.terrainGrid().longitudesDeg},
+		                 {"heights_wgs84_m", environment.terrainGrid().heightsWgs84M}}},
 		    {"trace_encoding", "base64-deflate-byte-shuffle-float32-le"},
 		    {"trace_columns",
 		     {"time_s", "height_km", "mass_kg", "ecef_speed_km_s", "ground_range_km", "latitude_deg", "longitude_deg",

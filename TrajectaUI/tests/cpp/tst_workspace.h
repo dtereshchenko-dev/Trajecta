@@ -13,6 +13,7 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
+#include <QPointer>
 #include <QQuaternion>
 #include <QRegularExpression>
 #include <QDirIterator>
@@ -6290,11 +6291,13 @@ class TestWorkspace : public QObject {
 		auto* motionOption = findItem(dialogContent, "ephemeris-column-skyMotion");
 		QVERIFY(motionOption);
 		QVERIFY(!motionOption->property("checked").toBool());
+		QPointer<QQuickItem> previousMotionOption(motionOption);
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
 		                  motionOption->mapToScene({motionOption->width() / 2, motionOption->height() / 2}).toPoint());
 		QVERIFY(ephemerides->table()->includesColumn(EphemerisTableModel::SkyMotion));
+		QVERIFY(previousMotionOption);
 		motionOption = findItem(dialogContent, "ephemeris-column-skyMotion");
-		QVERIFY(motionOption);
+		QCOMPARE(motionOption, previousMotionOption.data());
 		QVERIFY(motionOption->property("checked").toBool());
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
 		                  motionOption->mapToScene({motionOption->width() / 2, motionOption->height() / 2}).toPoint());

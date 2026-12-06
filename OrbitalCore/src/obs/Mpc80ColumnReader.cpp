@@ -162,9 +162,9 @@ namespace orbital_core::obs {
 				o.catalogCode = d.filter[0];
 
 			o.magnitudeText = d.magnitude;
-			o.magBand = d.magBand.empty() ? ' ' : d.magBand[0];
-			if (o.magBand == 'N' || o.magBand == 'T')
-				o.nuclearMagnitude = o.magBand == 'N';
+			o.magBand = d.magBand;
+			if (o.magBand == "N" || o.magBand == "T")
+				o.nuclearMagnitude = o.magBand == "N";
 
 			o.timeAccuracyDays = d.timeAccuracyDays;
 			o.hasTimeAccuracy = d.timeAccuracyDays > 0.0;

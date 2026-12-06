@@ -193,7 +193,7 @@ namespace orbital_core::obs {
 		char catalogCode = ' ';
 		char programCode = ' ';  // Single-character MPC program used by weight rules.
 		bool isInterstellar = false;
-		char magBand = ' ';
+		std::string magBand;
 		bool hasTimeAccuracy = false;
 		bool hasObserverSigma = false;
 		bool hasRmsTime = false;

@@ -239,7 +239,7 @@ TEST(AdesParser, PhotometricSigmaAndPrecisionSurviveXmlAndPsvParsing)
 		const auto observations = orbital_core::ades::AdesReader{}.read(text, error);
 		ASSERT_EQ(observations.size(), 1u) << error;
 		EXPECT_EQ(observations[0].magnitudeText, "21.614");
-		EXPECT_EQ(observations[0].magBand, 'G');
+		EXPECT_EQ(observations[0].magBand, "G");
 		EXPECT_DOUBLE_EQ(observations[0].rmsMag, 0.087);
 		ASSERT_TRUE(observations[0].nuclearMagnitude.has_value());
 		EXPECT_TRUE(*observations[0].nuclearMagnitude);
@@ -325,7 +325,7 @@ TEST(AdesParser, ProgramReachesWeightLookupAndReportedRmsSurvives)
 	EXPECT_DOUBLE_EQ(node.rmsMag, 0.087);
 	EXPECT_DOUBLE_EQ(node.MAG, 21.614);
 	EXPECT_EQ(node.magString, "21.614");
-	EXPECT_EQ(node.magBand, 'G');
+	EXPECT_EQ(node.magBand, "G");
 	const auto uncertainty =
 	    orbital_core::obs::lookupUncertainty(node, node.JD, orbital_core::AstrometricWeightProfile::Vfcc17);
 	EXPECT_NEAR(uncertainty.sigmaRaRad / Constants::ARCSEC_RAD, 0.2, 1e-14);

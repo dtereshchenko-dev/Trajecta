@@ -102,7 +102,7 @@ class ORBITAL_CORE_API ObsNode {
 	char note2 = ' ';
 	char programCode = ' ';
 	bool isInterstellar = false;
-	char magBand = ' ';  // MPC photometric band, col 71 in 80-column records
+	std::string magBand;  // Full ADES band, or the single MPC 80-column band.
 	char catalogCode = ' ';
 	bool hasObserverSigma = false;
 	bool hasRmsTime = false;

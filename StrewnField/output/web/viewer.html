@@ -146,11 +146,12 @@
             <div id="map"></div>
           </div>
           <div id="profile-view" class="flight-view" hidden>
-            <h3>Side projection</h3>
+            <h3>Trajectory projection</h3>
             <canvas
               id="map-profile"
               role="img"
-              aria-label="Animated fragment altitude versus signed distance along the entry direction"
+              aria-label="Fragment trajectories by along-entry distance, cross-entry distance and WGS84 height. Drag to pan, scroll to zoom."
+              title="Drag to pan; scroll to zoom"
             ></canvas>
             <div id="profile-details" class="metadata" hidden></div>
           </div>
@@ -224,6 +225,9 @@
     <script>
       __PLOTLY_JS__;
     </script>
+    <script>
+      __THREE_JS__;
+    </script>
     <!-- STREWN_FLIGHT_PAYLOADS -->
     <script id="field-data" type="application/json">
       __DATA__
@@ -236,6 +240,9 @@
     </script>
     <script>
       __TRAJECTORY_JS__;
+    </script>
+    <script>
+      __TRAJECTORY_3D_JS__;
     </script>
     <script>
       __MAP_FLIGHT_JS__;

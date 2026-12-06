@@ -271,9 +271,9 @@ namespace orbital_core::obs {
 					obs.rmsDecArcsec = record.at(127, 8);
 					obs.hasObserverSigma = obs.rmsRaArcsec > 0 && obs.rmsDecArcsec > 0;
 					obs.magnitudeText = record.field(156, 5);
-					obs.magBand = record.character(161);
-					if (obs.magBand == 'N' || obs.magBand == 'T')
-						obs.nuclearMagnitude = obs.magBand == 'N';
+					obs.magBand = record.field(161, 1);
+					if (obs.magBand == "N" || obs.magBand == "T")
+						obs.nuclearMagnitude = obs.magBand == "N";
 					if (!record.field(163, 5).empty())
 						obs.rmsMag = record.at(163, 5);
 					const auto catalog = record.field(177, 2);

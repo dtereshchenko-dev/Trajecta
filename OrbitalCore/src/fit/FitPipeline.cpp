@@ -252,8 +252,7 @@ namespace orbital_core {
 		auto result = PipelineRun{config_, options_, input, control, initialOrbitReady}.run();
 #ifdef ORBITAL_CORE_HAZARD_AVAILABLE
 		try {
-			result.nominalEarthEntry =
-			    hazard::boundary::nearbyNominalEarthEntry(result.fit, result.effectiveConfig.nbody, control.cancel);
+			result.nominalEarthEntry = hazard::boundary::nearbyNominalEarthEntry(result, control.cancel);
 		} catch (const std::exception& error) {
 			if (control.cancel.stop_requested())
 				throw fit::FitCancelled{};
