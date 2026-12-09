@@ -11,6 +11,7 @@ export default defineConfig({
     starlight({
       title: 'Trajecta',
       description: 'Documentation for Trajecta orbit determination and impact analysis.',
+      head: [{ tag: 'meta', attrs: { name: 'google-site-verification', content: 'UkQPmrMUUJNKGyvs1jarFMKgknfVGsLPiHS7iF1vivY' } }],
       logo: { src: '../TrajectaUI/resources/icons/workspace/app-logo.svg' },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/dtereshchenko-dev/Trajecta' }],
       customCss: ['./src/styles/trajecta.css'],
