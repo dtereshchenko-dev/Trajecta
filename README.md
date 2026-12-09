@@ -1,4 +1,4 @@
-# Trajecta
+# Trajecta — Orbit Determination and Impact Risk Analysis Software
 
 ![Trajecta: orbit determination and impact analysis](.github/assets/banner.jpg)
 
