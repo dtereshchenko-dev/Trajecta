@@ -375,6 +375,7 @@ namespace orbital_core::fit {
 			return result;
 		}
 	}
+
 	void OrbitFitOutput::populateUncertainty(FitResult& result, const std::vector<double>& params,
 	                                         const std::vector<double>& rawRes, std::stop_token cancel) const
 	{

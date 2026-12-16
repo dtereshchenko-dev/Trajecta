@@ -110,16 +110,20 @@ namespace orbital_core::hazard {
 				if (!source)
 					source = getDefaultEphemerisSource();
 				const auto angles = source ? source->lunarLibrationMjdTdb(mjdTdb) : std::nullopt;
-				if (!angles || angles->ephemerisVersion != 440)
+				if (!angles || (angles->ephemerisVersion != 440 && angles->ephemerisVersion != 441))
 					return {};
 				const auto& e = angles->angles;
 				if (!std::isfinite(e.x) || !std::isfinite(e.y) || !std::isfinite(e.z))
 					return {};
+				const Eigen::Matrix3d icrfToPa = rotationZ(e.z) * rotationX(e.y) * rotationZ(e.x);
+				if (angles->ephemerisVersion == 441)
+					return transform(icrfToPa, "MOON_PA_DE441",
+					                 "DE441 principal-axis librations; not mean-Earth coordinates");
 				Eigen::Matrix3d paToMe;
 				for (int i = 0; i < 3; ++i)
 					for (int j = 0; j < 3; ++j)
 						paToMe(i, j) = orientation::kMoonPaToMe[i][j];
-				const Eigen::Matrix3d matrix = paToMe * rotationZ(e.z) * rotationX(e.y) * rotationZ(e.x);
+				const Eigen::Matrix3d matrix = paToMe * icrfToPa;
 				return transform(matrix, "MOON_ME_DE440_ME421", "DE440 librations; NAIF moon_de440_250416");
 			}
 			const double d = mjdTdb - 51544.5;

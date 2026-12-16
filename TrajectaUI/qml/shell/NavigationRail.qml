@@ -95,7 +95,7 @@ Rectangle {
         }
         Item { Layout.fillHeight: true }
         NavigationItem { objectName: "settings-button"; compact: rail.compact; Layout.fillWidth: true; text: qsTr("Settings"); iconName: "sliders-horizontal"; onClicked: rail.settingsRequested() }
-        NavigationItem { objectName: "data-sources-button"; compact: rail.compact; Layout.fillWidth: true; text: qsTr("Data sources"); iconName: "table-2"; warning: rail.session.dataSources.hasWarning; onClicked: rail.dataSourcesRequested() }
+        NavigationItem { objectName: "data-sources-button"; compact: rail.compact; Layout.fillWidth: true; text: qsTr("Data sources"); iconName: "table-2"; warning: rail.session.dataSources.hasWarning; critical: rail.session.dataSources.checked && rail.session.dataSources.selectedUnavailableCount > 0; onClicked: rail.dataSourcesRequested() }
         NavigationItem {
             objectName: "toggle-navigation"
             visible: rail.collapsible

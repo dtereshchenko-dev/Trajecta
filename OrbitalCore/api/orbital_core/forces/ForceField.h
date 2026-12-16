@@ -18,8 +18,7 @@ namespace orbital_core::forces {
 
 		void evaluate(ForceContext& ctx, Vec3D& a, Eigen::Matrix3d& dadr, Eigen::Matrix3d& dadv) const
 		{
-			std::apply([&ctx, &a, &dadr, &dadv](const auto&... f) { (f.evaluate(ctx, a, dadr, dadv), ...); },
-			           m_forces);
+			std::apply([&ctx, &a, &dadr, &dadv](const auto&... f) { (f.evaluate(ctx, a, dadr, dadv), ...); }, m_forces);
 		}
 
 		// Convenience: zero outputs first, then accumulate.

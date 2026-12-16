@@ -6,6 +6,7 @@
 #include <QDir>
 #include "settings/FitSettingsAggregator.h"
 #include "settings/SettingsStorage.h"
+#include "features/settings/PlanetaryDownload.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/DE440Source.h"
 #include "orbital_core/SpkReader.h"
@@ -44,15 +45,15 @@ int main(int argc, char* argv[])
 	EarthPckUpdate::applyPending();
 	QDir().mkpath(logDir + "/log");
 	Logger::setLogFile((logDir + "/log/process.log").toStdString());
+	app.setWindowIcon(QIcon(":/qt/qml/TrajectaUI/resources/icons/workspace/app-logo.svg"));
 
-	DE440Source de440;
-	setDefaultEphemerisSource(&de440);
+	auto planetarySource = PlanetaryDownload::createSource();
+	setDefaultEphemerisSource(planetarySource.get());
 
 	SpkReader sb441;
 	setDefaultAsteroidSource(&sb441);
 
 	QQuickStyle::setStyle("Basic");
-	app.setWindowIcon(QIcon(":/qt/qml/TrajectaUI/resources/icons/workspace/app-logo.svg"));
 
 	FitSettingsAggregator settings;
 	settings.load();

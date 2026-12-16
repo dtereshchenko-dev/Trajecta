@@ -14,7 +14,7 @@ in the J2000 ecliptic frame. Core propagation uses AU for position, AU/day for
 velocity and AU/day² for acceleration. Results shown or exported by a feature
 may use other units or an equatorial frame; check the accompanying labels.
 
-With an available DE440 source, `BarycentricIntegrator` translates the initial
+With an available DE440 or DE441 source, `BarycentricIntegrator` translates the initial
 heliocentric state to the Solar System barycentre, integrates it there and
 translates the resulting state back. The Sun's barycentric position, velocity
 and acceleration come from the planetary ephemeris. This change of origin does
@@ -29,26 +29,26 @@ force evaluation, the acceleration combines:
 | --- | --- |
 | Sun | Central Newtonian solar gravity. |
 | Planets, Moon and Pluto | Direct point-mass accelerations for the enabled bodies. Earth and Moon are separate perturbers. |
-| Solar System origin | Correction for the barycentric acceleration of the Sun supplied by DE440. |
+| Solar System origin | Correction for the barycentric acceleration of the Sun supplied by the selected planetary ephemeris. |
 | Massive asteroids | Optional direct perturbations from the SB441-N16 kernel. |
 | Relativity | Configurable Einstein–Infeld–Hoffmann (EIH) correction. |
 | Solar oblateness | Solar J2, with a fixed tilted pole in the J2000 frame. |
 | Earth oblateness | Configurable Earth J2, J3 and J4 within 0.1 AU of Earth. |
 | Non-gravitational | An optional acceleration defined by the selected model and parameters. |
 
-DE440 supplies body states and gravitational parameters. If the selected
+The selected DE440 or DE441 ephemeris supplies body states and gravitational parameters. If the selected
 calculation enables massive asteroids, SB441-N16 must also be available. Its
 asteroid point-mass terms are separate from the EIH correction. A body's
 selection in **Forces** controls its direct contribution; the Sun's
-DE440 origin acceleration is still used for the heliocentric transformation.
-For a connected DE440 file, or for SB441-N16 when enabled, propagation reports
+origin acceleration from the planetary ephemeris is still used for the heliocentric transformation.
+For a connected planetary ephemeris, or for SB441-N16 when enabled, propagation reports
 an error if a required state is unavailable at an evaluation epoch. It does not
 extrapolate the kernel or silently omit an enabled asteroid.
 
 The Earth zonal terms are applied only while Earth is enabled and the object
 is within 0.1 AU of its centre. Their axis can follow the modelled Earth pole at
-the calculation epoch or remain fixed at the J2000 pole. Solar J2 uses the DE440
-J2 and reference-radius pair. Full EIH includes the Sun and enabled planetary
+the calculation epoch or remain fixed at the J2000 pole. Solar J2 uses a fixed
+DE440 J2 and reference-radius pair with either planetary ephemeris. Full EIH includes the Sun and enabled planetary
 bodies in the outer sum; the Sun-only option retains planetary terms in the
 inner sums. EIH can also be disabled. The Earth-pole choice applies to the
 zonal gravity model; it does not change Earth orientation for observers or

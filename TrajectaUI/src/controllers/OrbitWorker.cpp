@@ -1,11 +1,17 @@
 #include "controllers/OrbitWorker.h"
 
 #include "orbital_core/ObservationSet.h"
+#include "orbital_core/Constants.h"
 #include "logger/Logger.h"
 #include "orbital_core/Exporter.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QSettings>
 
 #include <cmath>
@@ -57,6 +63,24 @@ namespace {
 		snapshot.sync();
 		if (snapshot.status() != QSettings::NoError)
 			throw std::runtime_error("Could not save the settings snapshot with the solution");
+	}
+
+	void saveInitialOrbit(const QString& path, const Orbit& orbit)
+	{
+		const auto r = orbit.getR();
+		const auto v = orbit.getV() * Constants::GAUSS_K;
+		const QJsonObject state{
+		    {"epoch", QJsonObject{{"value", orbit.epochMjd()}, {"format", "MJD"}, {"scale", "TDB"}}},
+		    {"center", "Sun"},
+		    {"frame", "ECLM J2000"},
+		    {"position_unit", "AU"},
+		    {"velocity_unit", "AU/day"},
+		    {"position", QJsonArray{r.x, r.y, r.z}},
+		    {"velocity", QJsonArray{v.x, v.y, v.z}}};
+		QSaveFile file(path);
+		const auto bytes = QJsonDocument(state).toJson();
+		if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+			throw std::runtime_error("Could not save the initial state with the solution");
 	}
 
 }  // namespace
@@ -129,7 +153,8 @@ void OrbitWorker::process(const OrbitFitJob& job, std::stop_token cancel)
 		                               .arg(observations.all.size())
 		                         : QString("Debias off - using raw astrometry (%1 obs)").arg(observations.all.size());
 		control.progress(message.toStdString());
-		auto result = orbital_core::FitPipeline{cfg}.run({observations, std::nullopt, overrides}, control);
+		auto result =
+		    orbital_core::FitPipeline{cfg}.run({observations, std::nullopt, overrides, job.initialOrbit}, control);
 		if (result.fit.cancelled || cancel.stop_requested())
 			throw std::runtime_error("Cancelled");
 		if (!result.fit.orbit)
@@ -151,6 +176,12 @@ void OrbitWorker::process(const OrbitFitJob& job, std::stop_token cancel)
 			const auto exportReport = orbital_core::Exporter::save(exportContext, {orbital_core::ExportProduct::All});
 			saveSettingsSnapshot(QString::fromStdWString((exportReport.directory / "Trajecta.ini").wstring()),
 			                     result.effectiveConfig, prepared.debiasRequested);
+			const auto initialPath =
+			    QString::fromStdWString((exportReport.directory / "initial_orbit.json").wstring());
+			if (job.initialOrbit)
+				saveInitialOrbit(initialPath, *job.initialOrbit);
+			else if (QFileInfo::exists(initialPath) && !QFile::remove(initialPath))
+				throw std::runtime_error("Could not remove the previous initial state from the solution directory");
 			LOG_INFO << "Fit export written to " << exportReport.directory.string();
 			m_solutionDirectory = exportReport.directory;
 		}

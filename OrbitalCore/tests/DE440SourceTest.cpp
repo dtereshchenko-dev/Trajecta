@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -85,6 +86,35 @@ TEST_F(DE440SourceTest, IsAvailableWithFile)
 		GTEST_SKIP() << "DE440 file not found";
 	EXPECT_TRUE(source->isAvailable());
 	EXPECT_EQ(source->name(), "DE440");
+	EXPECT_EQ(source->version(), 440);
+	EXPECT_LT(source->startJd(), 2451545.0);
+	EXPECT_GT(source->endJd(), 2451545.0);
+}
+
+TEST(DE441SourceTest, ExplicitLongKernelCoversDistantEpochs)
+{
+	const char* path = std::getenv("TRAJECTA_TEST_DE441");
+	if (!path || !*path)
+		GTEST_SKIP() << "Set TRAJECTA_TEST_DE441 to a DE441 direct-access kernel";
+	DE440Source source(path);
+	ASSERT_TRUE(source.isAvailable());
+	EXPECT_EQ(source.version(), 441);
+	EXPECT_EQ(source.name(), "DE441");
+	for (double jd : {source.startJd() + 1.0, 2451545.0, 4280000.0, source.endJd() - 1.0}) {
+		SCOPED_TRACE(jd);
+		const auto state = source.queryJD(EphemerisPlanet::Mars, jd);
+		EXPECT_TRUE(std::isfinite(state.R.x));
+		EXPECT_GT(state.R.magnitude(), 1.0);
+	}
+	// JPL Horizons, Mars barycenter relative to the Sun, ECLIPJ2000, JD 4280000 TDB.
+	const auto distant = source.queryJD(EphemerisPlanet::Mars, 4280000.0);
+	EXPECT_NEAR(distant.R.x, -1.546084979943675, 3e-12);
+	EXPECT_NEAR(distant.R.y, -0.5984286277782841, 3e-12);
+	EXPECT_NEAR(distant.R.z, 0.008041476892861344, 3e-12);
+	EXPECT_NEAR(distant.V.x, 0.005102935265060169, 3e-13);
+	EXPECT_NEAR(distant.V.y, -0.01168945712560752, 3e-13);
+	EXPECT_NEAR(distant.V.z, -0.0003037851470869326, 3e-13);
+	EXPECT_THROW(source.queryJD(EphemerisPlanet::Mars, source.endJd() + 1.0), EphemerisError);
 }
 
 TEST_F(DE440SourceTest, OutOfCoverageQueriesFailInsteadOfReturningZeroStates)

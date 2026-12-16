@@ -27,6 +27,7 @@ class ORBITAL_CORE_API ObsNode {
 	void print(std::ostream& os = std::cout) const noexcept;
 
 	[[nodiscard]] int measurementDimensions() const noexcept { return radar ? radar->dimensions() : 2; }
+
 	// Throws for unavailable historical clock data, rather than fitting a
 	// fabricated epoch. Callers retain their existing split-MJD arithmetic.
 	[[nodiscard]] double ttOffsetSeconds() const;
@@ -51,7 +52,7 @@ class ORBITAL_CORE_API ObsNode {
 	double cosPhi;
 	double sinPhi;
 	double LST;
-	double rmsMag = 0.0;    // Observer-supplied photometric sigma (ADES).
+	double rmsMag = 0.0;  // Observer-supplied photometric sigma (ADES).
 	// Observer-supplied astrometric uncertainty from ADES (rmsRA / rmsDec /
 	// rmsCorr), arcsec.  Absent from 80-column records, and absent from ADES
 	// records whose subFmt says they originated as 80-column ones, so the

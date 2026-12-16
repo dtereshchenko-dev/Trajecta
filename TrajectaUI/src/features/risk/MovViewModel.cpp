@@ -293,6 +293,10 @@ void MovViewModel::run(const QVariantMap& options)
 				    n.status == hz::MovNodeStatus::FitFailed || n.status == hz::MovNodeStatus::PropagationFailed;
 			}
 			QStringList warnings;
+			if (r.bodyFixedFrame == "MOON_PA_DE441")
+				warnings.append(
+				    tr("Lunar coordinates use DE441 principal axes, not mean-Earth map coordinates; surface imagery is "
+				       "disabled."));
 			for (const auto& w : r.warnings)
 				warnings.append(QString::fromStdString(w));
 			summary = {

@@ -251,8 +251,8 @@ namespace {
 		}
 		const auto& hit = *result.nominal.entry;
 		const auto fixed = hz::icrfToBodyFixedMjd(hz::Planet::Earth, hit.relativePositionKm, hit.mjdTdb, &eph);
-		const auto geodetic = hz::geodeticOnReferenceEllipsoidKm(fixed, Constants::EARTH_EQ_RADIUS_KM,
-		                                                         Constants::EARTH_FLATTENING);
+		const auto geodetic =
+		    hz::geodeticOnReferenceEllipsoidKm(fixed, Constants::EARTH_EQ_RADIUS_KM, Constants::EARTH_FLATTENING);
 		ASSERT_TRUE(geodetic.valid);
 		EXPECT_NEAR(geodetic.altitudeKm, 0.0, 0.0001);
 	}
@@ -274,8 +274,8 @@ namespace {
 	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryDoesNotReportOutboundOrUnconvergedOrbit)
 	{
 		source.fit.orbit = source.fit.fitEpochOrbit;
-		source.fit.orbit->setV({10.0 * 86400.0 / auKm / Constants::GAUSS_K,
-		                        30.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
+		source.fit.orbit->setV(
+		    {10.0 * 86400.0 / auKm / Constants::GAUSS_K, 30.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
 		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source, {}));
 		source.fit.converged = false;
 		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source, {}));
@@ -320,8 +320,8 @@ namespace {
 		propagator.setStepSize(.05);
 		propagator = propagator.forEncounterMonitoring(eph);
 		const auto earlier = propagator.propagateAllWithVelocityMjd(
-		    source.fit.fitEpochOrbit->getR(), source.fit.fitEpochOrbit->getV() * Constants::GAUSS_K, 60000.0,
-		    {59997.0}, source.fit.finalNonGrav);
+		    source.fit.fitEpochOrbit->getR(), source.fit.fitEpochOrbit->getV() * Constants::GAUSS_K, 60000.0, {59997.0},
+		    source.fit.finalNonGrav);
 		ASSERT_EQ(earlier.size(), 1);
 		source.fit.fitEpochOrbit->setEpoch(2459997.5);
 		source.fit.fitEpochOrbit->setR(earlier.front().R);
@@ -339,8 +339,8 @@ namespace {
 	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryFindsCrossingWithinSixtyDays)
 	{
 		source.effectiveConfig.nbody.stepSize = .05;
-		source.fit.fitEpochOrbit->setV({-10.0 * 86400.0 / auKm / Constants::GAUSS_K,
-		                                3.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
+		source.fit.fitEpochOrbit->setV(
+		    {-10.0 * 86400.0 / auKm / Constants::GAUSS_K, 3.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
 		source.observations.all.front().JD = 2459941.5;
 		const auto entry = hz::boundary::nearbyNominalEarthEntry(source, {});
 		ASSERT_TRUE(entry);
@@ -350,8 +350,8 @@ namespace {
 	TEST_F(IntervalMonteCarloTest, NearbyNominalEntryDoesNotSearchBeyondSixtyDays)
 	{
 		source.effectiveConfig.nbody.stepSize = .05;
-		source.fit.fitEpochOrbit->setV({-10.0 * 86400.0 / auKm / Constants::GAUSS_K,
-		                                3.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
+		source.fit.fitEpochOrbit->setV(
+		    {-10.0 * 86400.0 / auKm / Constants::GAUSS_K, 3.0 * 86400.0 / auKm / Constants::GAUSS_K, 0});
 		source.observations.all.front().JD = 2459939.5;
 		EXPECT_FALSE(hz::boundary::nearbyNominalEarthEntry(source, {}));
 	}
@@ -387,6 +387,25 @@ namespace {
 			EXPECT_DOUBLE_EQ(a.relativePositionKm.y, b.relativePositionKm.y);
 			EXPECT_DOUBLE_EQ(a.relativePositionKm.z, b.relativePositionKm.z);
 			EXPECT_GT(std::abs(a.longitudeDeg - b.longitudeDeg), 10.0);
+		}
+	}
+
+	TEST_F(IntervalMonteCarloTest, De441LunarImpactsUseExplicitPrincipalAxisFrame)
+	{
+		config.target = hz::Planet::Moon;
+		source.fit.fitEpochOrbit->setR({1.0 + 2000.0 / auKm, 0, 0});
+		eph.libration = LunarLibration{{.1, .4, .7}, 440};
+		const auto me = hz::runIntervalMonteCarlo(source, config);
+		eph.libration->ephemerisVersion = 441;
+		const auto pa = hz::runIntervalMonteCarlo(source, config);
+		ASSERT_EQ(pa.completed, 8);
+		ASSERT_EQ(pa.entryClones, 8);
+		EXPECT_EQ(pa.bodyFixedFrame, "MOON_PA_DE441");
+		for (int i = 0; i < 8; ++i) {
+			ASSERT_TRUE(me.clones[i].entry);
+			ASSERT_TRUE(pa.clones[i].entry);
+			EXPECT_DOUBLE_EQ(me.clones[i].entry->mjdTdb, pa.clones[i].entry->mjdTdb);
+			EXPECT_DOUBLE_EQ(me.clones[i].entry->relativePositionKm.x, pa.clones[i].entry->relativePositionKm.x);
 		}
 	}
 

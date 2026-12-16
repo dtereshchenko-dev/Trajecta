@@ -9,7 +9,8 @@
 std::unique_ptr<IDataSource> DataSourceFactory::open(const std::string& filePath)
 {
 	std::error_code ec;
-	const auto sz = std::filesystem::file_size(filePath, ec);
+	const auto path = std::filesystem::path(std::u8string(filePath.begin(), filePath.end()));
+	const auto sz = std::filesystem::file_size(path, ec);
 	if (ec)
 		return std::make_unique<LoadedFile>(filePath);
 

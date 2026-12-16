@@ -59,32 +59,24 @@ namespace Helpers {
 		return std::string(name);
 	}
 
-	inline Vec3D matrix3x1ToVec3D(const Eigen::Vector3d& mat) noexcept
-	{
-		return Vec3D(mat.x(), mat.y(), mat.z());
-	}
+	inline Vec3D matrix3x1ToVec3D(const Eigen::Vector3d& mat) noexcept { return Vec3D(mat.x(), mat.y(), mat.z()); }
 
-	inline Eigen::Vector3d vec3DToMatrix3x1(const Vec3D& vec) noexcept
-	{
-		return Eigen::Vector3d(vec.x, vec.y, vec.z);
-	}
+	inline Eigen::Vector3d vec3DToMatrix3x1(const Vec3D& vec) noexcept { return Eigen::Vector3d(vec.x, vec.y, vec.z); }
 
 	inline Vec3D eclToEcv(const Vec3D& ecl) noexcept
 	{
-		const Eigen::Matrix3d rotateMatrix(
-		    {{1, 0, 0},
-		     {0, std::cos(Constants::EARTH_INCL), std::sin(Constants::EARTH_INCL)},
-		     {0, -std::sin(Constants::EARTH_INCL), std::cos(Constants::EARTH_INCL)}});
+		const Eigen::Matrix3d rotateMatrix({{1, 0, 0},
+		                                    {0, std::cos(Constants::EARTH_INCL), std::sin(Constants::EARTH_INCL)},
+		                                    {0, -std::sin(Constants::EARTH_INCL), std::cos(Constants::EARTH_INCL)}});
 
 		return matrix3x1ToVec3D(rotateMatrix.transpose() * vec3DToMatrix3x1(ecl));
 	}
 
 	inline Vec3D ecvToEcl(const Vec3D& ecv) noexcept
 	{
-		const Eigen::Matrix3d rotateMatrix(
-		    {{1, 0, 0},
-		     {0, std::cos(Constants::EARTH_INCL), std::sin(Constants::EARTH_INCL)},
-		     {0, -std::sin(Constants::EARTH_INCL), std::cos(Constants::EARTH_INCL)}});
+		const Eigen::Matrix3d rotateMatrix({{1, 0, 0},
+		                                    {0, std::cos(Constants::EARTH_INCL), std::sin(Constants::EARTH_INCL)},
+		                                    {0, -std::sin(Constants::EARTH_INCL), std::cos(Constants::EARTH_INCL)}});
 
 		return matrix3x1ToVec3D(rotateMatrix * vec3DToMatrix3x1(ecv));
 	}

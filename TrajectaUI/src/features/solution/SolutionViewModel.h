@@ -32,6 +32,7 @@ class SolutionViewModel : public QObject {
 	Q_PROPERTY(QString directory READ directory NOTIFY changed)
 	Q_PROPERTY(QString epoch READ epoch NOTIFY changed)
 	Q_PROPERTY(QString status READ status NOTIFY changed)
+	Q_PROPERTY(QString initialStateSource READ initialStateSource NOTIFY changed)
 	Q_PROPERTY(int total READ total NOTIFY changed)
 	Q_PROPERTY(int included READ included NOTIFY changed)
 	Q_PROPERTY(double rms READ rms NOTIFY changed)
@@ -107,6 +108,7 @@ class SolutionViewModel : public QObject {
 
 	QString epoch() const;
 	QString status() const;
+	QString initialStateSource() const;
 	int total() const;
 	int included() const;
 	double rms() const;

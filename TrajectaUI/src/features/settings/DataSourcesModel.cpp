@@ -28,8 +28,6 @@ namespace {
 			return QObject::tr("Historical TT-UT1");
 		if (id == "weights")
 			return QObject::tr("Astrometric weights");
-		if (id == "debias_fcct14")
-			return QObject::tr("Astrometric debias: FCCT14");
 		if (id == "debias_efcc18")
 			return QObject::tr("Astrometric debias: EFCC18");
 		if (id == "observatories")
@@ -79,6 +77,12 @@ DataSourcesModel::DataSourcesModel(FitSettingsAggregator* settings, QObject* par
 		m_restartRequired = true;
 		refresh();
 	});
+	connect(&m_planetaryDownload, &PlanetaryDownload::installed, this, [this] { refresh(); });
+	connect(&m_planetaryDownload, &PlanetaryDownload::changed, this, [this] {
+		if (m_checked)
+			updateReadiness();
+		emit changed();
+	});
 	connect(&m_observatoryUpdate, &ObservatoryUpdate::installed, this, [this] {
 		m_restartRequired = true;
 		refresh();
@@ -114,11 +118,16 @@ DataSourcesModel::DataSourcesModel(FitSettingsAggregator* settings, QObject* par
 		m_observationsAvailable = false;
 		for (const auto& source : m_watcher.result()) {
 			const auto id = QString::fromStdString(source.id);
-			const auto path = QString::fromStdWString(source.path.wstring());
+			if (id == "debias_fcct14")
+				continue;
+			const auto pendingPath =
+			    id == "planetary" && !source.active ? PlanetaryDownload::verifiedPendingPath() : QString{};
+			const bool pendingRestart = !pendingPath.isEmpty();
+			const auto path = pendingRestart ? pendingPath : QString::fromStdWString(source.path.wstring());
 			const QFileInfo file(path);
 			const bool onDisk = file.isFile() && file.isReadable();
 			if (id == "observatories")
-				m_observationsAvailable = source.active && source.valid;
+				m_observationsAvailable = source.active && source.valid && onDisk;
 			QStringList details{file.fileName()};
 			if (source.records)
 				details << tr("%1 records").arg(source.records);
@@ -129,7 +138,7 @@ DataSourcesModel::DataSourcesModel(FitSettingsAggregator* settings, QObject* par
 			if (file.isFile())
 				details << (file.size() < 1048576 ? tr("%1 KiB").arg(file.size() / 1024.0, 0, 'f', 1)
 				                                  : tr("%1 MiB").arg(file.size() / 1048576.0, 0, 'f', 1));
-			if (!source.error.empty())
+			if (!pendingRestart && !source.error.empty())
 				details << QString::fromStdString(source.error);
 			m_entries.append(
 			    QVariantMap{{"id", id},
@@ -142,7 +151,8 @@ DataSourcesModel::DataSourcesModel(FitSettingsAggregator* settings, QObject* par
 			                {"onDisk", onDisk},
 			                {"sizeBytes", file.size()},
 			                {"modifiedMs", file.lastModified().toMSecsSinceEpoch()},
-			                {"status", !onDisk         ? (source.active ? tr("Loaded; file missing") : tr("Missing"))
+			                {"status", pendingRestart  ? tr("Restart required")
+			                           : !onDisk       ? (source.active ? tr("Loaded; file missing") : tr("Missing"))
 			                           : source.active ? tr("Connected")
 			                           : source.valid  ? tr("Verified on disk")
 			                                           : tr("Invalid")}});
@@ -198,14 +208,15 @@ void DataSourcesModel::updateReadiness()
 		const auto entry = value.toMap();
 		const auto id = entry.value("id").toString();
 		const auto name = entry.value("title").toString();
-		const bool configured = (id == "planetary" && pert && pert->enabled()) ||
-		                        (id == "asteroids" && pert && pert->enabled() && pert->useSb441()) ||
+		const bool configured = (id == "asteroids" && pert && pert->enabled() && pert->useSb441()) ||
 		                        (id == "weights" && weight && weight->useWeights() && weight->weightProfile() == 1) ||
 		                        (id == "debias_efcc18" && weight && weight->debiasEnabled());
 		const bool availableOnDisk = entry.value("valid").toBool() && entry.value("onDisk").toBool();
 		if (!availableOnDisk)
 			unavailable.append(name);
-		if (configured && !entry.value("active").toBool() && (!availableOnDisk || id == "asteroids"))
+		const bool active = entry.value("active").toBool();
+		if ((id == "planetary" && (!active || !availableOnDisk)) ||
+		    (id != "planetary" && configured && !active && (!availableOnDisk || id == "asteroids")))
 			selected.append(name);
 	}
 	if (!m_observationsAvailable)
@@ -221,7 +232,7 @@ void DataSourcesModel::updateReadiness()
 	else if (!unavailable.isEmpty())
 		m_readinessMessage =
 		    format(unavailable, tr("Ready with limited data: %1"), tr("Ready with limited data: %1 and %2 more"));
-	else if (m_restartRequired)
+	else if (restartRequired())
 		m_readinessMessage = tr("Data changed; restart required");
 	else if (m_observatoryUpdate.availableCount() > 0 || m_earthPckUpdate.availableCount() > 0)
 		m_readinessMessage = tr("Data updates available");
@@ -239,6 +250,7 @@ void DataSourcesModel::checkUpdates()
 
 void DataSourcesModel::refresh()
 {
+	m_planetaryDownload.refresh();
 	if (checking()) {
 		m_refreshPending = true;
 		return;

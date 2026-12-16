@@ -18,6 +18,22 @@ BaseDialog {
         if (id === "weights" || id.indexOf("debias_") === 0) return qsTr("Astrometric weights and corrections")
         return qsTr("Other data")
     }
+    BaseDialog {
+        id: removePlanetaryDialog
+        property int version: 0
+        title: qsTr("Remove DE%1").arg(version)
+        acceptText: qsTr("Remove")
+        cancelText: qsTr("Cancel")
+        contentItem: CustomText {
+            text: qsTr("Remove the downloaded DE%1 file?").arg(removePlanetaryDialog.version)
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+        }
+        onAccepted: {
+            if (dialog.sources.planetaryDownload.selectedVersion === version)
+                dialog.sources.planetaryDownload.removeSelected()
+        }
+    }
     onAboutToShow: sources.refresh()
     contentItem: ColumnLayout {
         spacing: 8
@@ -83,11 +99,81 @@ BaseDialog {
                         RowLayout {
                             Layout.fillWidth: true
                             Layout.topMargin: 12
-                            CustomText { text: row.modelData.title; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                            CustomText {
+                                objectName: row.modelData.id === "planetary" ? "planetary-ephemeris-title" : ""
+                                text: row.modelData.id === "planetary" && dialog.sources.planetaryDownload.activeVersion > 0
+                                      ? qsTr("%1 - DE%2").arg(row.modelData.title).arg(dialog.sources.planetaryDownload.activeVersion)
+                                      : row.modelData.title
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
                             CustomText { text: row.modelData.status; color: row.modelData.valid && row.modelData.onDisk ? AppTheme.accent : AppTheme.amber; font.pixelSize: 10 }
                         }
                         CustomText { text: row.modelData.detail; secondary: true; font.pixelSize: 10; wrapMode: Text.Wrap; elide: Text.ElideNone; Layout.fillWidth: true }
                         CustomText { text: row.modelData.impact; secondary: true; font.pixelSize: 10; wrapMode: Text.Wrap; elide: Text.ElideNone; Layout.fillWidth: true }
+                        RowLayout {
+                            visible: row.modelData.id === "planetary"
+                            Layout.fillWidth: true
+                            Layout.topMargin: 5
+                            CustomText {
+                                text: dialog.sources.planetaryDownload.running
+                                      ? qsTr("Preparing DE%1").arg(dialog.sources.planetaryDownload.targetVersion)
+                                      : dialog.sources.planetaryDownload.pending
+                                      ? qsTr("DE%1 ready after restart").arg(dialog.sources.planetaryDownload.targetVersion)
+                                      : dialog.sources.planetaryDownload.selectedAvailable
+                                        ? qsTr("Available")
+                                        : dialog.sources.planetaryDownload.selectedVersion === 441
+                                          ? qsTr("Not installed - download 2.6 GiB")
+                                          : qsTr("Not installed - download 98 MiB")
+                                secondary: true
+                                font.pixelSize: 11
+                                Layout.fillWidth: true
+                            }
+                            CustomComboBox {
+                                objectName: "planetary-version"
+                                model: ["DE440", "DE441"]
+                                currentIndex: dialog.sources.planetaryDownload.selectedVersion === 441 ? 1 : 0
+                                enabled: !dialog.sources.checking && !dialog.sources.planetaryDownload.running
+                                Accessible.name: qsTr("Planetary ephemeris")
+                                onActivated: dialog.sources.planetaryDownload.selectedVersion = currentIndex === 1 ? 441 : 440
+                            }
+                            CustomButton {
+                                objectName: "apply-planetary-version"
+                                enabled: !dialog.sources.checking && !dialog.sources.planetaryDownload.running &&
+                                         dialog.sources.planetaryDownload.selectedVersion !== (dialog.sources.planetaryDownload.pending
+                                           ? dialog.sources.planetaryDownload.targetVersion : dialog.sources.planetaryDownload.activeVersion)
+                                text: dialog.sources.planetaryDownload.selectedAvailable ? qsTr("Apply") : qsTr("Download")
+                                primary: !dialog.sources.planetaryDownload.selectedAvailable
+                                onClicked: dialog.sources.planetaryDownload.applySelection()
+                            }
+                            CustomButton {
+                                objectName: "remove-planetary-version"
+                                visible: dialog.sources.planetaryDownload.selectedRemovable
+                                enabled: !dialog.sources.checking
+                                text: qsTr("Remove")
+                                onClicked: {
+                                    removePlanetaryDialog.version = dialog.sources.planetaryDownload.selectedVersion
+                                    removePlanetaryDialog.open()
+                                }
+                            }
+                        }
+                        RowLayout {
+                            visible: row.modelData.id === "planetary" && dialog.sources.planetaryDownload.running
+                            Layout.fillWidth: true
+                            CustomProgressBar { value: dialog.sources.planetaryDownload.progress; Layout.fillWidth: true }
+                            CustomButton { text: qsTr("Cancel"); onClicked: dialog.sources.planetaryDownload.cancel() }
+                        }
+                        CustomText {
+                            visible: row.modelData.id === "planetary" && dialog.sources.planetaryDownload.message.length > 0
+                            text: dialog.sources.planetaryDownload.message
+                            secondary: true
+                            font.pixelSize: 10
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
+                            Layout.fillWidth: true
+                        }
                         RowLayout {
                             visible: !!row.updateState.available || !!row.updateState.checking || !!row.updateState.downloading
                             Layout.fillWidth: true
@@ -123,6 +209,7 @@ BaseDialog {
                                 enabled: !dialog.sources.checking
                                 text: qsTr("Download SB441 (616 MiB)")
                                 iconName: "download"
+                                primary: true
                                 onClicked: dialog.sources.sb441Download.start()
                             }
                             CustomProgressBar { visible: dialog.sources.sb441Download.running; value: dialog.sources.sb441Download.progress; Layout.fillWidth: true }

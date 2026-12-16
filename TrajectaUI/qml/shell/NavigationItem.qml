@@ -8,6 +8,7 @@ Button {
     property string iconName: ""
     property string count: ""
     property bool warning: false
+    property bool critical: false
     property int labelSize: 13
     property bool compact: false
     implicitHeight: 39
@@ -56,14 +57,15 @@ Button {
         CustomIcon {
             id: warningIcon
             objectName: "navigation-warning"
-            visible: control.warning
+            visible: control.warning || control.critical
             x: parent.width - width
             y: control.compact ? 0 : (parent.height - height) / 2
             name: "triangle-alert"
-            color: AppTheme.amber
+            color: control.critical ? AppTheme.red : AppTheme.amber
             size: control.compact ? 12 : 15
         }
     }
-    Accessible.name: control.warning ? text + ": " + qsTr("Attention required") : text
+    Accessible.name: control.critical ? text + ": " + qsTr("Critical data unavailable")
+                     : control.warning ? text + ": " + qsTr("Attention required") : text
     background: Rectangle { radius: 4; color: control.checked ? AppTheme.accentTint : control.hovered ? AppTheme.hover : "transparent"; border.color: control.activeFocus ? AppTheme.accent : "transparent" }
 }

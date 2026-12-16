@@ -123,7 +123,7 @@ details of the implementation encapsulated.
  * this is page-cached `memcpy`, no syscalls.
  * ========================================================================= */
 
-static int view_seek( struct jpl_eph_data *eph, long offset, int whence)
+static int view_seek( struct jpl_eph_data *eph, int64_t offset, int whence)
 {
    size_t new_offset;
 
@@ -134,13 +134,25 @@ static int view_seek( struct jpl_eph_data *eph, long offset, int whence)
          new_offset = (size_t)offset;
          break;
       case SEEK_CUR:
-         if( offset < 0 && (size_t)(-offset) > eph->view_offset) return( -1);
-         new_offset = eph->view_offset + (size_t)offset;
+         if( offset < 0)
+            {
+            const uint64_t distance = (uint64_t)(-(offset + 1)) + 1;
+            if( distance > eph->view_offset) return( -1);
+            new_offset = eph->view_offset - (size_t)distance;
+            }
+         else
+            {
+            if( (uint64_t)offset > eph->view_size - eph->view_offset) return( -1);
+            new_offset = eph->view_offset + (size_t)offset;
+            }
          break;
       case SEEK_END:
          if( offset > 0) return( -1);
-         if( (size_t)(-offset) > eph->view_size) return( -1);
-         new_offset = eph->view_size + (size_t)offset;
+         {
+         const uint64_t distance = offset < 0 ? (uint64_t)(-(offset + 1)) + 1 : 0;
+         if( distance > eph->view_size) return( -1);
+         new_offset = eph->view_size - (size_t)distance;
+         }
          break;
       default:
          return( -1);
@@ -778,7 +790,7 @@ int DLL_FUNC jpl_state_offset_mjd(void *ephem, double epoch_mjd, double offset_d
       {
       eph->curr_cache_loc = nr;
                   /* Read two blocks ahead to account for header: */
-      if( view_seek( eph, (nr + 2) * eph->recsize, SEEK_SET))
+      if( view_seek( eph, (static_cast<int64_t>(nr) + 2) * eph->recsize, SEEK_SET))
          return( JPL_EPH_FSEEK_ERROR);
       if( view_read( buf, sizeof( double), (size_t)eph->ncoeff, eph)
                                != (size_t)eph->ncoeff)

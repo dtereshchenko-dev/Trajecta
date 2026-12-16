@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "orbital_core/FitSession.h"
+#include "orbital_core/TimeScale.h"
 #include "orbital_core/FitPipeline.h"
 #include "fit/FitObservations.h"
 #include "fit/OrbitFitProblem.h"
@@ -889,6 +890,26 @@ TEST_F(FitSessionTest, PreparationCopyIsIndependentOfPreviousSettings)
 		}
 	}
 	EXPECT_FALSE(raw.preparation);
+}
+
+TEST_F(FitSessionTest, PipelineUsesSuppliedStateAndManualSelection)
+{
+	auto data = fitContractCase();
+	data.config.sigmaClip.enabled = false;
+	const auto excluded = data.observations.all[1].id;
+	const std::vector<oc::ObservationOverride> overrides{{excluded, oc::ObservationDisposition::Exclude}};
+	bool startedIod = false;
+	const auto result = oc::FitPipeline{data.config}.run(
+	    {data.observations, {}, overrides, data.initial},
+	    {.progress = [&](const auto& message) { startedIod |= message == "Starting IOD"; }});
+	ASSERT_TRUE(result.fit.orbit);
+	EXPECT_FALSE(startedIod);
+	EXPECT_EQ(result.initial.method, "Supplied state");
+	EXPECT_FALSE(result.extension.has_value());
+	EXPECT_EQ(result.fitInputObservations, data.observations.all.size() - 1);
+	EXPECT_EQ(std::ranges::count(result.fit.keptObsIndices, 1u), 0);
+	EXPECT_EQ(result.initial.orbit->epochMjd(), data.initial->epochMjd());
+	EXPECT_DOUBLE_EQ(result.initial.orbit->getR().x, data.initial->getR().x);
 }
 
 TEST_F(FitSessionTest, PipelineHonorsManualSelectionFromIodThroughFinalFit)

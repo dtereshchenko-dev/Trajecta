@@ -14,14 +14,34 @@ the observations and settings you choose.
 
 | Source | Used for |
 | --- | --- |
-| Planetary ephemeris: DE440 | Planetary positions, observer geometry and N-body calculations. |
+| Planetary ephemeris: DE440 or DE441 | Planetary positions, observer geometry and N-body calculations. |
 | Massive asteroids: SB441-N16 | Perturbations from 16 massive asteroids, when enabled in the force model. |
 | Optical observatories | Resolving observatory codes and locations in optical observations. |
 | Radar observatories | Station information for radar observations. Optical observations do not require this catalogue. |
 
-DE440 and the observatory catalogues are included with the installer. SB441-N16
-is optional and can be downloaded from **Data sources**. Enable its
-perturbations in the calculation settings when you want to use it.
+### Planetary ephemeris
+
+Trajecta uses one planetary ephemeris at a time. The installer includes DE440;
+DE441 is available separately. The original JPL files have different sizes and
+date coverage:
+
+| Ephemeris | File | Approximate size | Approximate coverage |
+| --- | --- | --- | --- |
+| DE440 | `linux_p1550p2650.440` | 97.5 MiB | 1550 to 2650 |
+| DE441 | `linux_m13000p17000.441` | 2.6 GiB | -13000 to 17000 |
+
+Select a version in **Data sources**. Choose **Apply** if its file is already
+available, or **Download** if it is missing. Trajecta verifies the file; a
+download is saved directly in the ephemeris data directory. Restart Trajecta
+to activate the selected version. The currently connected version is shown in
+the row title; a verified version awaiting activation is marked as ready after
+restart. Check that the selected ephemeris covers the calculation epoch.
+
+Both versions can be kept. A file downloaded by Trajecta can be removed from
+the dialog when it is not active; files supplied by the user are not removed.
+The installer also includes the observatory catalogues. SB441-N16 is optional
+and can be downloaded from **Data sources**. Enable its perturbations in the
+calculation settings when you want to use it.
 
 ## Earth orientation and observation corrections
 
@@ -51,14 +71,17 @@ weighting and debias settings as well as the source status before a fit.
 ## Check and update sources
 
 The warning icon beside **Data sources** draws attention to a source that
-needs checking, a pending restart or an available data update. Open the
-dialog to see the current status.
+needs checking, a pending restart or an available data update. It is red when
+data required for the selected calculation are unavailable, and amber for
+other warnings. Open the dialog to see the current status.
 
 ![Data sources warning in the sidebar](../../assets/data-sources/sidebar-warning.png)
 
 - **Connected** means the source is loaded by the application. A file can also
-  be **Verified on disk**, **Missing** or **Invalid**. Some entries report that
-  a previously loaded file is no longer on disk.
+  be **Verified on disk**, **Missing** or **Invalid**. **Restart required**
+  indicates a verified planetary ephemeris waiting to be activated when no
+  planetary source is connected. Some entries report that a previously loaded
+  file is no longer on disk.
 - Trajecta checks the observatory catalogues and Earth PCK files for updates
   at startup. Use **Check again** to refresh source status and repeat the
   update checks. Opening the dialog refreshes source status; it does not

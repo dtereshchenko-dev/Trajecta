@@ -30,7 +30,9 @@ namespace orbital_core::hazard {
 
 	// MJD TDB at the public boundary.
 	// A supplied source takes precedence over the default. Missing lunar data,
-	// unsupported DE frames and non-finite epochs return valid=false, never an
+	// DE440 uses ME421-aligned coordinates; DE441 uses principal-axis coordinates.
+	// MOON_PA_DE441 is a descriptive Trajecta label, not a registered NAIF frame.
+	// Unsupported DE frames and non-finite epochs return valid=false, never an
 	// unlabeled approximate lunar orientation.
 	[[nodiscard]] ORBITAL_CORE_API BodyFixedTransform
 	bodyFixedTransformMjd(Planet planet, double mjdTdb, IEphemerisSource* source = nullptr) noexcept;

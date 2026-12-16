@@ -101,7 +101,12 @@
       (incomplete ? `Gaps: ${incomplete}.` : '')
     );
   }
-  function mapProfile(target, points) {
+  function mapProfile(target, points, bodyFixedFrame = '') {
+    if (target === 'Moon' && bodyFixedFrame === 'MOON_PA_DE441')
+      return {
+        kind: 'grid', geographic: true, radius: 1737400, name: 'Lunar principal-axis grid',
+        reason: 'Surface imagery is disabled: DE441 principal-axis coordinates are not mean-Earth map coordinates. ',
+      };
     if (target === 'Moon' || target === 'Mars') {
       const moon = target === 'Moon';
       return {
@@ -209,7 +214,7 @@
   const points = data.entries,
     events = data.events,
     pageSize = 100;
-  const profile = mapProfile(target, points);
+  const profile = mapProfile(target, points, data.body_fixed_frame);
   let page = 0,
     selected = null,
     map = null,
@@ -449,7 +454,7 @@
       'Coordinates and markers are embedded and work offline. ' +
       (imagery
         ? `${profile.name}${overview ? ' via NASA Trek' : ''}; optional online imagery. `
-        : 'No imagery available for this target or polar extent. ') +
+        : profile.reason || 'No imagery available for this target or polar extent. ') +
       (profile.kind === 'wmts' ? 'Planetocentric latitude, east-positive longitude. ' : '') +
       (!earth && !data.body_fixed_frame
         ? 'Legacy archive: approximate orientation; coordinates have not been recalculated.'

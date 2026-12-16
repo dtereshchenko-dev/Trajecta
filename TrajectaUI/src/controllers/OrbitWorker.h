@@ -43,6 +43,7 @@ using OrbitFitInput = std::variant<QString, OrbitObservationInput>;
 struct OrbitFitJob {
 	OptimizationSettings settings;
 	OrbitFitInput input;
+	Orbit_p initialOrbit;
 };
 
 class OrbitWorker : public QObject {

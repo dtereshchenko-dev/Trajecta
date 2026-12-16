@@ -72,8 +72,12 @@ namespace {
 		EXPECT_FALSE(hz::bodyFixedTransformMjd(hz::Planet::Moon, 60000, &source).valid);
 		auto fixed = hz::icrfToBodyFixedMjd(hz::Planet::Moon, {1737.4, 0, 0}, 60000, &source);
 		EXPECT_FALSE(hz::latLonFromBodyFixed(hz::Planet::Moon, fixed).valid);
-		source.value = LunarLibration{{.1, .4, .7}, 441};
+		source.value = LunarLibration{{.1, .4, .7}, 999};
 		EXPECT_FALSE(hz::bodyFixedTransformMjd(hz::Planet::Moon, 60000, &source).valid);
+		source.value->ephemerisVersion = 441;
+		const auto pa = hz::bodyFixedTransformMjd(hz::Planet::Moon, 60000, &source);
+		ASSERT_TRUE(pa.valid);
+		EXPECT_EQ(pa.frame, "MOON_PA_DE441");
 		source.value->ephemerisVersion = 440;
 		EXPECT_TRUE(hz::bodyFixedTransformMjd(hz::Planet::Moon, 60000, &source).valid);
 		source.value->angles.x = std::numeric_limits<double>::quiet_NaN();

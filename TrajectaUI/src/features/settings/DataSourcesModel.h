@@ -8,6 +8,7 @@
 #include <QVariantList>
 #include "orbital_core/RuntimeData.h"
 #include "features/settings/Sb441Download.h"
+#include "features/settings/PlanetaryDownload.h"
 #include "features/settings/ObservatoryUpdate.h"
 #include "features/settings/EarthPckUpdate.h"
 
@@ -30,6 +31,7 @@ class DataSourcesModel : public QObject {
 	Q_PROPERTY(bool planetaryAvailable READ planetaryAvailable CONSTANT)
 	Q_PROPERTY(bool asteroidsAvailable READ asteroidsAvailable CONSTANT)
 	Q_PROPERTY(Sb441Download* sb441Download READ sb441Download CONSTANT)
+	Q_PROPERTY(PlanetaryDownload* planetaryDownload READ planetaryDownload CONSTANT)
 	Q_PROPERTY(ObservatoryUpdate* observatoryUpdate READ observatoryUpdate CONSTANT)
 	Q_PROPERTY(EarthPckUpdate* earthPckUpdate READ earthPckUpdate CONSTANT)
 
@@ -47,7 +49,7 @@ class DataSourcesModel : public QObject {
 
 	int unavailableCount() const { return m_unavailableCount; }
 
-	bool restartRequired() const { return m_restartRequired; }
+	bool restartRequired() const { return m_restartRequired || m_planetaryDownload.pending(); }
 
 	bool observationsAvailable() const { return m_observationsAvailable; }
 
@@ -55,7 +57,7 @@ class DataSourcesModel : public QObject {
 
 	bool hasWarning() const
 	{
-		return (m_checked && (m_unavailableCount > 0 || m_selectedUnavailableCount > 0 || m_restartRequired)) ||
+		return (m_checked && (m_unavailableCount > 0 || m_selectedUnavailableCount > 0 || restartRequired())) ||
 		       m_observatoryUpdate.availableCount() > 0 || m_earthPckUpdate.availableCount() > 0;
 	}
 
@@ -66,6 +68,8 @@ class DataSourcesModel : public QObject {
 	bool asteroidsAvailable() const { return orbital_core::asteroidEphemerisAvailable(); }
 
 	Sb441Download* sb441Download() { return &m_sb441Download; }
+
+	PlanetaryDownload* planetaryDownload() { return &m_planetaryDownload; }
 
 	ObservatoryUpdate* observatoryUpdate() { return &m_observatoryUpdate; }
 
@@ -82,6 +86,7 @@ class DataSourcesModel : public QObject {
 	void updateReadiness();
 	FitSettingsAggregator* m_settings;
 	Sb441Download m_sb441Download;
+	PlanetaryDownload m_planetaryDownload;
 	ObservatoryUpdate m_observatoryUpdate;
 	EarthPckUpdate m_earthPckUpdate;
 	QFutureWatcher<std::vector<orbital_core::RuntimeDataEntry>> m_watcher;

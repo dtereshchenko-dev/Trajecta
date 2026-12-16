@@ -24,6 +24,9 @@ class OrbitEngine : public QObject {
 	                     std::vector<orbital_core::ObservationOverride> overrides,
 	                     std::optional<double> photocenterRadiusKm);
 	void cancel();
+
+	void setInitialOrbit(Orbit_p initialOrbit) { m_initialOrbit = std::move(initialOrbit); }
+
 	OptimizationSettings currentSettings() const;
 
    signals:
@@ -42,4 +45,5 @@ class OrbitEngine : public QObject {
 	QString m_errorMessage;
 	QString m_progressStatus;
 	FitSettingsAggregator& m_settings;
+	Orbit_p m_initialOrbit;
 };

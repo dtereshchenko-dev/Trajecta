@@ -22,6 +22,66 @@ Apophis, and adds Gaia FPR observations to a solution for (12104) Chesley.
 The numbers shown depend on the observations and settings used for the fit.
 See [Getting Started](../getting-started/) for installation and the first run.
 
+### Optional initial state
+
+To supply an initial Cartesian state, place a JSON file next to the observations.
+Use the observation filename without its final extension followed by
+`_init_state.json`: for example, `object.psv`, `object.xml` or `object.txt`
+uses `object_init_state.json`. Trajecta checks for it on each solve and re-solve.
+It is a starting estimate, not a fitted orbit; the selected force model,
+observation weights and selection still apply.
+
+All of the following fields are required. String values are case-sensitive.
+
+| Field | Accepted values | Meaning |
+| --- | --- | --- |
+| `epoch.value` | Finite number | Epoch of the state. |
+| `epoch.format` | `JD`, `MJD` | Format of the numeric epoch. |
+| `epoch.scale` | `TT`, `TDB`, `UTC` | Time scale of the epoch. |
+| `center` | `Sun`, `Earth` | Origin of the position and velocity vectors. |
+| `frame` | `EQUM J2000`, `ECLM J2000` | Equatorial or ecliptic J2000 axes, respectively. |
+| `position_unit` | `AU`, `km` | Unit of each position component. |
+| `velocity_unit` | `AU/day`, `km/s` | Unit of each velocity component. |
+| `position` | Array of three finite numbers | Cartesian position `[x, y, z]`. |
+| `velocity` | Array of three finite numbers | Cartesian velocity `[vx, vy, vz]`. |
+
+For example, a heliocentric state in equatorial J2000 coordinates:
+
+```json
+{
+  "epoch": {"value": 2454710.89569572, "format": "JD", "scale": "TT"},
+  "center": "Sun",
+  "frame": "EQUM J2000",
+  "position_unit": "AU",
+  "velocity_unit": "AU/day",
+  "position": [19.862281161512, -2.970386735580, -1.623653843960],
+  "velocity": [0.000396154933000, 0.003119632771205, 0.001330949998025]
+}
+```
+
+An Earth-centered state can instead use kilometres, kilometres per second and
+a UTC epoch. These values illustrate the format; they are not a solution for a
+particular object:
+
+```json
+{
+  "epoch": {"value": 61000.0, "format": "MJD", "scale": "UTC"},
+  "center": "Earth",
+  "frame": "EQUM J2000",
+  "position_unit": "km",
+  "velocity_unit": "km/s",
+  "position": [7000.0, 0.0, 0.0],
+  "velocity": [0.0, 7.5, 1.0]
+}
+```
+
+If the file is missing or its format or state is invalid, Trajecta uses
+automatic initial orbit determination. Converting a valid Earth-centered state
+also requires a connected planetary ephemeris covering its epoch; if that
+conversion fails, the solve reports an error. After a successful solution,
+**Initial state: File** or **Initial state: Automatic** shows which starting
+method was used.
+
 ## Overview
 
 ![2020 VV solution overview with fit summary, residuals and orbital elements](../../assets/orbit-determination/2020vv-overview.png)
@@ -33,7 +93,7 @@ The figures at the top give a quick view of the fitted observations:
 | Field | Meaning |
 | --- | --- |
 | RMS | Unweighted root-mean-square optical residual, in arcseconds. |
-| Normalized RMS | Weighted residual measure, without units. |
+| Normalized RMS | Weighted residual measure without units. |
 | Observations | Number included in the fit out of the total, with the number of stations. |
 | Observation arc | Time between the first and last observations. |
 | Solution epoch | Epoch of the displayed orbital elements, in MJD TDB. |

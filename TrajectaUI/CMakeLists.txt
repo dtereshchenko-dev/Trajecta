@@ -76,6 +76,7 @@ set(CLIENT_SOURCES
     src/geometry/GridGeometry.h src/geometry/GridGeometry.cpp
     src/geometry/PolylineGeometry.h src/geometry/PolylineGeometry.cpp
     src/io/RecentFiles.h src/io/RecentFiles.cpp
+    src/io/InitialOrbitFile.h src/io/InitialOrbitFile.cpp
     src/util/FormatUtils.h src/util/CalculationTime.h
     src/util/PlanetPositionsProvider.h src/util/PlanetPositionsProvider.cpp
     src/models/DiagnosticsModel.h src/models/DiagnosticsModel.cpp
@@ -98,6 +99,7 @@ set(CLIENT_SOURCES
     src/features/orbit/RelativeMotionModel.h src/features/orbit/RelativeMotionModel.cpp
     src/features/settings/CalculationSettingsModel.h src/features/settings/CalculationSettingsModel.cpp
     src/features/settings/DataSourcesModel.h src/features/settings/DataSourcesModel.cpp
+    src/features/settings/PlanetaryDownload.h src/features/settings/PlanetaryDownload.cpp
     src/features/settings/Sb441Download.h src/features/settings/Sb441Download.cpp
     src/features/settings/ObservatoryUpdate.h src/features/settings/ObservatoryUpdate.cpp
     src/features/settings/EarthPckUpdate.h src/features/settings/EarthPckUpdate.cpp

@@ -119,7 +119,7 @@ interactive reports.
 ## Numerical model
 
 The dynamics include the Sun, planets, Moon and Pluto, with planetary positions
-from DE440 and optional perturbations from the SB441-N16 asteroid ephemeris.
+from the selected DE440 or DE441 planetary ephemeris and optional perturbations from the SB441-N16 asteroid ephemeris.
 They include EIH relativistic corrections, solar J2 and Earth J2/J3/J4 near
 Earth, with a time-dependent Earth pole when orientation data are available.
 RA15 and IAS15 integrators and non-gravitational models are available.

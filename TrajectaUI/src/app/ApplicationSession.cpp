@@ -1,4 +1,5 @@
 #include "ApplicationSession.h"
+#include "io/InitialOrbitFile.h"
 
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -123,6 +124,15 @@ bool ApplicationSession::downloadGaiaFpr()
 		m_busy = true;
 		m_cancelling = false;
 		m_gaiaDownloading = true;
+		try {
+			m_engine.setInitialOrbit(readInitialOrbitForObservations(m_inputFile));
+		} catch (const InitialOrbitEphemerisError& error) {
+			m_error = tr("Initial state: %1").arg(QString::fromUtf8(error.what()));
+			m_busy = false;
+			m_gaiaDownloading = false;
+			emit changed();
+			return false;
+		}
 		m_progress = tr("Downloading Gaia FPR observations...");
 		m_engine.downloadGaiaFpr(snapshot->observations, m_solution.observations()->overrides(), fallbackRadius);
 		emit changed();
@@ -179,6 +189,13 @@ void ApplicationSession::run()
 {
 	if (!canRun() || m_reviewingInput)
 		return;
+	try {
+		m_engine.setInitialOrbit(readInitialOrbitForObservations(m_inputFile));
+	} catch (const InitialOrbitEphemerisError& error) {
+		m_error = tr("Initial state: %1").arg(QString::fromUtf8(error.what()));
+		emit changed();
+		return;
+	}
 	m_busy = true;
 	m_cancelling = false;
 	m_error.clear();

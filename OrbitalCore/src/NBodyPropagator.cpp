@@ -751,14 +751,16 @@ void NBodyPropagator::integrateDenseSegment(DenseTrajectory& trajectory, const I
 	IntegrationReport report;
 	if (sensitivities) {
 		std::array<IntegratedStateFull, 1> output;
-		report = m_integrator->integrateStateWithStmAndSens(m_dynamics, ng, initial, epochMjd, targets, output, options);
+		report =
+		    m_integrator->integrateStateWithStmAndSens(m_dynamics, ng, initial, epochMjd, targets, output, options);
 	} else if (variational) {
 		IntegratedStateWithStm state{initial.R, initial.V, initial.Phi};
 		std::array<IntegratedStateWithStm, 1> output;
 		report = m_integrator->integrateStateWithStm(m_dynamics, ng, state, epochMjd, targets, output, options);
 	} else {
 		std::array<IntegratedState, 1> output;
-		report = m_integrator->integrateState(m_dynamics, ng, {initial.R, initial.V}, epochMjd, targets, output, options);
+		report =
+		    m_integrator->integrateState(m_dynamics, ng, {initial.R, initial.V}, epochMjd, targets, output, options);
 	}
 	if (report.cancelled || cancel.stop_requested())
 		throw std::runtime_error("Dense trajectory propagation cancelled");

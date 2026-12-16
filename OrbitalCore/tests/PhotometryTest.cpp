@@ -100,19 +100,20 @@ TEST(Photometry, UnsupportedBandsAreNotSilentlyInterpretedAsV)
 
 TEST(Photometry, MpcBandCorrectionsAndFullAdesBands)
 {
-	struct Case { const char* band; double correction; };
+	struct Case {
+		const char* band;
+		double correction;
+	};
+
 	const std::array cases{
-	    Case{"", -0.80}, Case{"B", -0.80}, Case{"c", -0.05}, Case{"C", 0.40},
-	    Case{"g", -0.28}, Case{"G", 0.28}, Case{"H", 1.40}, Case{"i", 0.39},
-	    Case{"I", 0.80}, Case{"J", 1.20}, Case{"K", 1.70}, Case{"L", 0.20},
-	    Case{"o", 0.33}, Case{"r", 0.23}, Case{"R", 0.40}, Case{"u", -2.50},
-	    Case{"U", -1.30}, Case{"w", 0.16}, Case{"y", 0.36}, Case{"Y", 0.70},
-	    Case{"z", 0.37}, Case{"V", 0.00}, Case{"W", 0.40}, Case{"v", 0.00},
-	    Case{"Ac", -0.05}, Case{"Ao", 0.33}, Case{"Uj", -1.30},
-	    Case{"Pg", -0.28}, Case{"Pr", 0.23}, Case{"Pi", 0.39}, Case{"Pz", 0.37},
-	    Case{"Pw", 0.16}, Case{"Py", 0.36}, Case{"Sg", -0.28}, Case{"Sr", 0.23},
-	    Case{"Si", 0.39}, Case{"Sz", 0.37},
-	    Case{"Lu", -1.886848}, Case{"Lg", -0.372312}, Case{"Lr", 0.160365},
+	    Case{"", -0.80},      Case{"B", -0.80},     Case{"c", -0.05},      Case{"C", 0.40},       Case{"g", -0.28},
+	    Case{"G", 0.28},      Case{"H", 1.40},      Case{"i", 0.39},       Case{"I", 0.80},       Case{"J", 1.20},
+	    Case{"K", 1.70},      Case{"L", 0.20},      Case{"o", 0.33},       Case{"r", 0.23},       Case{"R", 0.40},
+	    Case{"u", -2.50},     Case{"U", -1.30},     Case{"w", 0.16},       Case{"y", 0.36},       Case{"Y", 0.70},
+	    Case{"z", 0.37},      Case{"V", 0.00},      Case{"W", 0.40},       Case{"v", 0.00},       Case{"Ac", -0.05},
+	    Case{"Ao", 0.33},     Case{"Uj", -1.30},    Case{"Pg", -0.28},     Case{"Pr", 0.23},      Case{"Pi", 0.39},
+	    Case{"Pz", 0.37},     Case{"Pw", 0.16},     Case{"Py", 0.36},      Case{"Sg", -0.28},     Case{"Sr", 0.23},
+	    Case{"Si", 0.39},     Case{"Sz", 0.37},     Case{"Lu", -1.886848}, Case{"Lg", -0.372312}, Case{"Lr", 0.160365},
 	    Case{"Li", 0.315239}, Case{"Lz", 0.305652}, Case{"Ly", 0.315260},
 	};
 	for (const auto& test : cases) {
@@ -141,7 +142,8 @@ TEST(Photometry, AdesReaderPreservesFullBandNames)
 	    "# version=2022\nprovID|stn|mode|obsTime|ra|dec|mag|band\n"
 	    "2014 AA|G96|CCD|2014-01-01T06:18:06.048Z|83.148125|13.995833|19.1|Lu\n"
 	    "2014 AA|G96|CCD|2014-01-01T06:19:06.048Z|83.148125|13.995833|19.1|Lg\n"
-	    "2014 AA|G96|CCD|2014-01-01T06:20:06.048Z|83.148125|13.995833|19.1|Uj\n", error);
+	    "2014 AA|G96|CCD|2014-01-01T06:20:06.048Z|83.148125|13.995833|19.1|Uj\n",
+	    error);
 	ASSERT_EQ(observations.size(), 3u) << error;
 	EXPECT_EQ(observations[0].magBand, "Lu");
 	EXPECT_EQ(observations[1].magBand, "Lg");

@@ -57,14 +57,15 @@ namespace orbital_core::hazard::boundary {
 			if (cancel.stop_requested())
 				throw std::runtime_error("Nominal entry search cancelled");
 			if (earlier.hitSurface)
-				throw std::runtime_error("Nominal trajectory intersects Earth between the last observation and fit epoch");
+				throw std::runtime_error(
+				    "Nominal trajectory intersects Earth between the last observation and fit epoch");
 			if (earlier.mjd != startMjd)
 				throw std::runtime_error("Incomplete propagation to the last observation");
 			state = {earlier.R.x, earlier.R.y, earlier.R.z, earlier.V.x, earlier.V.y, earlier.V.z};
 			stateEpoch = startMjd;
 		}
-		const auto result = search(state, stateEpoch, fit.finalNonGrav, Planet::Earth, startMjd, startMjd + 60.0, altitudeKm,
-		                           propagator, *eph, cancel);
+		const auto result = search(state, stateEpoch, fit.finalNonGrav, Planet::Earth, startMjd, startMjd + 60.0,
+		                           altitudeKm, propagator, *eph, cancel);
 		if (result.beforeInterval)
 			throw std::runtime_error("Nominal trajectory enters Earth before the last fitted observation");
 		if (!result.entry)

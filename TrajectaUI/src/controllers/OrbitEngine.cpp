@@ -184,7 +184,7 @@ void OrbitEngine::submit(OrbitFitInput input)
 	m_settings.save();
 	m_fitRunning = true;
 	m_fitCancel = std::stop_source{};
-	OrbitFitJob job{currentSettings(), std::move(input)};
+	OrbitFitJob job{currentSettings(), std::move(input), m_initialOrbit};
 	QMetaObject::invokeMethod(
 	    m_worker,
 	    [worker = m_worker, job = std::move(job), cancel = m_fitCancel.get_token()] { worker->process(job, cancel); },

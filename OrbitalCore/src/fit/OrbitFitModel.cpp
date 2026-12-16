@@ -302,7 +302,8 @@ namespace orbital_core::fit {
 	}
 
 	std::vector<NBodyPropagator::StateVel> OrbitFitModel::receptionStates(const std::vector<double>& params,
-	                                                                      const NonGravModel& ng, std::stop_token cancel) const
+	                                                                      const NonGravModel& ng,
+	                                                                      std::stop_token cancel) const
 	{
 		auto orbit = orbitFromStateVector(params);
 

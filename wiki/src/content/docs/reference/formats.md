@@ -11,6 +11,10 @@ measurements, station codes, catalogue information and supplied uncertainties
 available to the fit depend on the file. See [Observations](../../guide/observations/)
 for the supported records and how to review them.
 
+An optional `<observation_name>_init_state.json` beside the observation file
+can supply a Cartesian starting state. See [Optional initial state](../../orbit-determination/#optional-initial-state)
+for the filename, accepted fields and examples.
+
 A calculation also uses external data such as planetary ephemerides and,
 when enabled, catalogue corrections or asteroid perturbations. These datasets
 are separate from the observation file; their status is shown in
@@ -58,6 +62,11 @@ data are available:
 | `orbit_cometary_oef.txt` | Cometary elements for a solution using the cometary representation. |
 | `weighted_residuals_rwo.txt` | Observation records and weighted residual information in RWO format. |
 | `Trajecta.ini` | Snapshot of effective fit settings, excluding interface preferences and recent file paths. |
+
+When a supplied initial state was used, `initial_orbit.json` is also written
+to the solution folder in heliocentric ecliptic J2000 coordinates. It is a
+starting state, not the fitted orbit. An automatic solve removes any copy left
+by an earlier solution in the same folder.
 
 The element files produced depend on the solution representation. A
 `fit_summary.txt` is also written when a nominal Earth entry or its calculation

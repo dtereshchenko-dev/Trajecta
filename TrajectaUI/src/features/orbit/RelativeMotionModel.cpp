@@ -291,8 +291,8 @@ void RelativeMotionModel::calculateRelative(const QString& startUtc, const QStri
 		return;
 	}
 	if (estimated > static_cast<double>(maxPoints)) {
-		m_relativeError = tr("The trajectory exceeds the %1-point limit. Increase the step or shorten the interval.")
-		                      .arg(maxPoints);
+		m_relativeError =
+		    tr("The trajectory exceeds the %1-point limit. Increase the step or shorten the interval.").arg(maxPoints);
 		emit statusChanged();
 		return;
 	}

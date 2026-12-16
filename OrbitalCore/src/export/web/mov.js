@@ -224,7 +224,7 @@
     if (map)
       return;
     const points = hits.map((n) => n.entry),
-      profile = h.mapProfile(data.target_name, points),
+      profile = h.mapProfile(data.target_name, points, data.body_fixed_frame),
       centre = h.longitudeFrame(points);
     const crs = profile.geographic
       ? L.extend({}, L.CRS.EPSG4326, {
@@ -298,7 +298,7 @@
     el('fit').onclick();
     const imagery = h.imageryLayer(L, profile),
       overview = profile.kind === 'wmts' ? h.imageryLayer(L, profile, true) : null;
-    const note = `${data.body_fixed_frame}; ${data.body_fixed_model}. Points are weighted MOV nodes, not equally probable clones. χ measures fit difference from the best sampled solution, not impact probability. Coordinates work offline; optional imagery requires internet. ${data.altitude_km > 0 ? 'Altitude crossings, not ground-fall locations.' : ''}`;
+    const note = `${data.body_fixed_frame}; ${data.body_fixed_model}. Points are weighted MOV nodes, not equally probable clones. χ measures fit difference from the best sampled solution, not impact probability. Coordinates work offline. ${profile.reason || 'Optional imagery requires internet. '}${data.altitude_km > 0 ? 'Altitude crossings, not ground-fall locations.' : ''}`;
     el('map-note').textContent = note;
     el('map-title').textContent = `${data.target_name} boundary at ${fmt(data.altitude_km)} km`;
     el('imagery').disabled = !imagery;

@@ -568,7 +568,7 @@ target_compile_definitions(OrbitalCore PRIVATE ORBITAL_CORE_EXPORTS)
 # Runtime data deployment
 #
 # orbital_core_deploy_data(<target>)
-#   POST_BUILD copies DE440 kernels, MPC observatory list and the
+#   POST_BUILD copies the MPC observatory list and the
 #   reference FCCT14 and Farnocchia/Eggl 2018 debias tables next to the
 #   executable.  The selected weighting profile determines which one is used.
 #   Uses copy_if_different so re-builds don't touch unchanged files.
@@ -582,7 +582,6 @@ set(ORBITAL_CORE_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data"
 function(orbital_core_deploy_data target)
     set(_d "${ORBITAL_CORE_DATA_DIR}")
     set(_dest "$<TARGET_FILE_DIR:${target}>")
-    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/linux_p1550p2650.440")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/OBSCODE.dat")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/RADCODE.dat")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/weights/vfcc17.rules")
@@ -593,8 +592,6 @@ function(orbital_core_deploy_data target)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${_dest}/licenses"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/third_party/erfa/LICENSE" "${_dest}/licenses/ERFA.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${_d}/linux_p1550p2650.440"   "${_dest}/linux_p1550p2650.440"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${_d}/OBSCODE.dat"             "${_dest}/OBSCODE.dat"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

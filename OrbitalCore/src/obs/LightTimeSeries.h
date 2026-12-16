@@ -136,8 +136,8 @@ namespace orbital_core::obs {
 			if (source->barycentricSunMjd(*first) && !source->barycentricSunMjd(start))
 				start = *first;
 		}
-		auto trajectory =
-		    propagator.propagateDenseMjd(initialR, initialV, epochMjd, start, *last, ng, variational, sensitivities, cancel);
+		auto trajectory = propagator.propagateDenseMjd(initialR, initialV, epochMjd, start, *last, ng, variational,
+		                                               sensitivities, cancel);
 		auto sample = [&](double mjd) {
 			auto state = trajectory.at(mjd);
 			if (!state && mjd < start) {
