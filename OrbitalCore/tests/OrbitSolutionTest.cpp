@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
 
 namespace {
 	using namespace orbital_core;
@@ -51,12 +52,14 @@ namespace {
 			}
 		}
 
+		ExportContext exportContext(OrbitFileFormat format = OrbitFileFormat::Readable)
+		{
+			return {.objectName = "Test Orbit", .fitResult = &m_fit, .rootDirectory = m_root, .format = format};
+		}
+
 		std::filesystem::path save(bool full = false)
 		{
-			ExportContext context;
-			context.objectName = "Test Orbit";
-			context.fitResult = &m_fit;
-			context.rootDirectory = m_root;
+			const auto context = exportContext(OrbitFileFormat::Oef);
 			return full ? Exporter::save(context, {ExportProduct::StateVectors, ExportProduct::Covariance,
 			                                       ExportProduct::FitSummary})
 			                  .directory
@@ -106,6 +109,85 @@ namespace {
 		EXPECT_FALSE(solution.absoluteMagnitude.has_value());
 	}
 
+	TEST_F(OrbitSolutionTest, ReadableFormatRestoresOrbitAndCovariance)
+	{
+		auto context = exportContext();
+		context.objectName = "Test! Orbit";
+		const auto directory = Exporter::save(context, {ExportProduct::All}).directory;
+		EXPECT_FALSE(std::filesystem::exists(directory / "orbit_cartesian_oef.txt"));
+		EXPECT_FALSE(std::filesystem::exists(directory / "weighted_residuals_rwo.txt"));
+		EXPECT_TRUE(std::filesystem::exists(directory / "residuals.txt"));
+		for (const auto* name : {"orbit_cartesian.txt", "orbit_equinoctial.txt", "orbit_keplerian.txt"}) {
+			const auto solution = loadOrbitSolution(directory / name);
+			EXPECT_EQ(solution.objectName, context.objectName);
+			EXPECT_EQ(solution.nominal.epochMjd(), m_fit.fitEpochOrbit->epochMjd());
+			EXPECT_LT((solution.nominal.getR() - m_fit.fitEpochOrbit->getR()).magnitude(), 1e-12);
+			EXPECT_LT((solution.nominal.getV() - m_fit.fitEpochOrbit->getV()).magnitude(), 1e-12);
+			EXPECT_TRUE(solution.covariance.isApprox(m_fit.uncertainty.cartesianStateCovariance, 1e-8));
+		}
+		EXPECT_EQ(loadOrbitSolution(directory).nominal.epochMjd(), m_fit.fitEpochOrbit->epochMjd());
+	}
+
+	TEST_F(OrbitSolutionTest, ReadableImportRejectsUnsupportedVersionAndWrongUnits)
+	{
+		const auto directory = Exporter::save(exportContext(), {ExportProduct::StateVectors}).directory;
+		const auto file = directory / "orbit_cartesian.txt";
+		replace(file, "Format: v1.0", "Format: v2.0");
+		EXPECT_THROW((void)loadOrbitSolution(file), std::invalid_argument);
+		replace(file, "Format: v2.0", "");
+		EXPECT_THROW((void)loadOrbitSolution(file), std::invalid_argument);
+		(void)Exporter::save(exportContext(), {ExportProduct::StateVectors});
+		replace(file, "AU/day", "km/s");
+		EXPECT_THROW((void)loadOrbitSolution(file), std::invalid_argument);
+	}
+
+	TEST_F(OrbitSolutionTest, ReadableFormatRestoresNonGravitationalCrossCovariance)
+	{
+		for (const auto model : {NgModel::MarsdenH2O, NgModel::MarsdenCO, NgModel::InverseSquare, NgModel::Yarkovsky}) {
+			nonGrav(model, model != NgModel::Yarkovsky);
+			const auto directory = Exporter::save(exportContext(), {ExportProduct::All}).directory;
+			for (const auto* file : {"orbit_cartesian.txt", "orbit_equinoctial.txt", "orbit_keplerian.txt"}) {
+				const auto solution = loadOrbitSolution(directory / file);
+				EXPECT_EQ(solution.nonGrav.model(), model);
+				EXPECT_EQ(solution.nonGrav.fitParameterMask(), m_fit.finalNonGrav.fitParameterMask());
+				EXPECT_DOUBLE_EQ(solution.nonGrav.A1(), m_fit.finalNonGrav.A1());
+				EXPECT_DOUBLE_EQ(solution.nonGrav.A2(), m_fit.finalNonGrav.A2());
+				EXPECT_DOUBLE_EQ(solution.nonGrav.A3(), m_fit.finalNonGrav.A3());
+				EXPECT_DOUBLE_EQ(solution.nonGrav.DT(), m_fit.finalNonGrav.DT());
+				EXPECT_TRUE(solution.covariance.isApprox(m_fit.uncertainty.fitParameterCovariance, 1e-8));
+				if (std::string_view(file) == "orbit_cartesian.txt") {
+					EXPECT_DOUBLE_EQ(solution.covariance(0, 6), m_fit.uncertainty.fitParameterCovariance(0, 6));
+					EXPECT_DOUBLE_EQ(solution.covariance(6, 6), m_fit.uncertainty.fitParameterCovariance(6, 6));
+				}
+			}
+		}
+	}
+
+	TEST_F(OrbitSolutionTest, ReadableNonGravFitSelectionRoundTrips)
+	{
+		nonGrav(NgModel::MarsdenH2O, true);
+		const auto covariance = m_fit.uncertainty.fitParameterCovariance;
+		for (const auto mask : {NgParameterMask::A1 | NgParameterMask::A2, NgParameterMask::None}) {
+			m_fit.finalNonGrav.setFitParameterMask(mask);
+			const int n = 6 + m_fit.finalNonGrav.numFitParams();
+			m_fit.uncertainty.fitParameterCovariance = covariance.topLeftCorner(n, n);
+			const auto directory = Exporter::save(exportContext(), {ExportProduct::StateVectors}).directory;
+			const auto solution = loadOrbitSolution(directory);
+			EXPECT_TRUE(solution.nonGrav.enabled());
+			EXPECT_EQ(solution.nonGrav.fitParameterMask(), mask);
+			EXPECT_DOUBLE_EQ(solution.nonGrav.A1(), m_fit.finalNonGrav.A1());
+			EXPECT_DOUBLE_EQ(solution.nonGrav.A2(), m_fit.finalNonGrav.A2());
+			EXPECT_DOUBLE_EQ(solution.nonGrav.A3(), m_fit.finalNonGrav.A3());
+			EXPECT_DOUBLE_EQ(solution.nonGrav.DT(), m_fit.finalNonGrav.DT());
+			ASSERT_EQ(solution.covariance.rows(), n);
+			EXPECT_TRUE(solution.covariance.isApprox(covariance.topLeftCorner(n, n), 1e-15));
+			if (mask == NgParameterMask::None) {
+				replace(directory / "orbit_cartesian.txt", "Non-gravitational", "! Non-gravitational");
+				EXPECT_THROW((void)loadOrbitSolution(directory), std::invalid_argument);
+			}
+		}
+	}
+
 	TEST_F(OrbitSolutionTest, CometExportDoesNotMislabelItsMagnitudeAsAsteroidH)
 	{
 		Residual row{};
@@ -116,6 +198,7 @@ namespace {
 		row.helioDistAu = row.geoDistAu = 1.0;
 		m_fit.residuals.add(row);
 		ExportContext context;
+		context.format = OrbitFileFormat::Oef;
 		context.objectName = "24P";
 		context.fitResult = &m_fit;
 		context.rootDirectory = m_root;
@@ -133,6 +216,51 @@ namespace {
 		EXPECT_NE(details.find("K1_fixed 10"), std::string::npos);
 	}
 
+	TEST_F(OrbitSolutionTest, ReadableCometPhotometrySurvivesExportAndImport)
+	{
+		Residual nuclear{};
+		nuclear.mag = 15.0;
+		nuclear.magBand = "R";
+		nuclear.nuclearMagnitude = true;
+		nuclear.magSigma = 0.5;
+		nuclear.helioDistAu = 2.0;
+		nuclear.geoDistAu = 1.5;
+		nuclear.phaseAngleRad = 0.4;
+		m_fit.residuals.add(nuclear);
+		m_fit.uncertainty.cometNuclearMagnitudeOrbitSigma = 0.0123;
+		auto context = exportContext();
+		context.cometPhotometry = true;
+		context.photometry.cometK1 = 8.25;
+		context.photometry.cometK2 = 5.1;
+		context.photometry.cometNuclearPhaseCoefficient = 0.027;
+		const auto expected = photometry::fitComet(m_fit.residuals.data(), context.photometry);
+		const auto directory = Exporter::save(context, {ExportProduct::StateVectors}).directory;
+		const auto restored = loadOrbitSolution(directory);
+		ASSERT_TRUE(restored.cometPhotometry);
+		EXPECT_FALSE(restored.absoluteMagnitude);
+		const auto& photo = *restored.cometPhotometry;
+		EXPECT_FALSE(photo.totalAbsoluteMagnitude);
+		ASSERT_TRUE(photo.nuclearAbsoluteMagnitude && expected.nuclear.absoluteMagnitude);
+		EXPECT_NEAR(*photo.nuclearAbsoluteMagnitude, *expected.nuclear.absoluteMagnitude, 0.00501);
+		EXPECT_DOUBLE_EQ(photo.k1, context.photometry.cometK1);
+		EXPECT_DOUBLE_EQ(photo.k2, context.photometry.cometK2);
+		EXPECT_DOUBLE_EQ(photo.nuclearPhaseCoefficient, context.photometry.cometNuclearPhaseCoefficient);
+		ASSERT_TRUE(photo.nuclearPhotometricSigma && photo.nuclearOrbitSigma);
+		EXPECT_DOUBLE_EQ(*photo.nuclearPhotometricSigma, 0.5);
+		EXPECT_DOUBLE_EQ(*photo.nuclearOrbitSigma, 0.0123);
+
+		Residual total = nuclear;
+		total.magBand = "T";
+		total.nuclearMagnitude = false;
+		m_fit.residuals.add(total);
+		const auto expectedTotal = photometry::fitComet(m_fit.residuals.data(), context.photometry);
+		const auto updated = Exporter::save(context, {ExportProduct::StateVectors}).directory;
+		const auto solution = loadOrbitSolution(updated);
+		ASSERT_TRUE(solution.cometPhotometry && solution.cometPhotometry->totalAbsoluteMagnitude);
+		ASSERT_TRUE(expectedTotal.total.absoluteMagnitude);
+		EXPECT_NEAR(*solution.cometPhotometry->totalAbsoluteMagnitude, *expectedTotal.total.absoluteMagnitude, 0.00501);
+	}
+
 	TEST_F(OrbitSolutionTest, ExportedAsteroidGMatchesTheMagnitudeModel)
 	{
 		Residual row{};
@@ -143,6 +271,7 @@ namespace {
 		row.phaseAngleRad = 0.6;
 		m_fit.residuals.add(row);
 		ExportContext context;
+		context.format = OrbitFileFormat::Oef;
 		context.objectName = "Test Orbit";
 		context.fitResult = &m_fit;
 		context.rootDirectory = m_root;
@@ -155,6 +284,12 @@ namespace {
 		ASSERT_TRUE(expected.absoluteMagnitude);
 		EXPECT_DOUBLE_EQ(solution.slopeG, 0.42);
 		EXPECT_NEAR(*solution.absoluteMagnitude, *expected.absoluteMagnitude, 0.00051);
+		context.format = OrbitFileFormat::Readable;
+		const auto readable = Exporter::save(context, {ExportProduct::StateVectors}).directory;
+		const auto restored = loadOrbitSolution(readable);
+		ASSERT_TRUE(restored.absoluteMagnitude);
+		EXPECT_DOUBLE_EQ(restored.slopeG, 0.42);
+		EXPECT_NEAR(*restored.absoluteMagnitude, *expected.absoluteMagnitude, 0.00501);
 	}
 
 	TEST_F(OrbitSolutionTest, TtAndTdbEpochsReferToTheSameState)
@@ -288,6 +423,7 @@ namespace {
 	{
 		nonGrav(NgModel::Yarkovsky);
 		ExportContext context;
+		context.format = OrbitFileFormat::Oef;
 		context.objectName = "2020VV";
 		context.fitResult = &m_fit;
 		context.rootDirectory = m_root;

@@ -18,6 +18,8 @@ namespace Constants {
 	static constexpr const double EARTH_PARALLAX_RADIUS_KM = 6378.1363;
 	static constexpr const double EARTH_RADIUS_IN_METERS = 6371000.0;  /// m
 	static constexpr const double EARTH_LOCAL_DYNAMICS_AU = 0.1;
+	static constexpr const double PLANETARY_ZONAL_CUTOFF_AU = 0.1;
+	static constexpr const double JUPITER_TISSERAND_AXIS_AU = 5.203363;
 	static constexpr const double EARTH_TARGET_PLANE_AU = 0.1;
 	static constexpr const double EARTH_CLOSE_APPROACH_REPORT_AU = 0.2;
 	static constexpr int ENCOUNTER_STEP_POINTS = 100;

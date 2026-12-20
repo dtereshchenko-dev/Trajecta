@@ -196,7 +196,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 7
             CustomText { text: qsTr("Numerical archive + HTML report"); font.pixelSize: 11; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.Wrap }
-            CustomText { text: "JSON / OEF / RWO"; font.pixelSize: 10; secondary: true }
+            CustomText { text: "JSON / TXT"; font.pixelSize: 10; secondary: true }
         }
     }
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: AppTheme.line; Layout.topMargin: 6; Layout.bottomMargin: 6 }

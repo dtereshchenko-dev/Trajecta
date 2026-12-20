@@ -273,13 +273,16 @@ add_library(OrbitalCore SHARED
     api/orbital_core/FitConfig.h
     api/orbital_core/FitResult.h
     api/orbital_core/Exporter.h
+    api/orbital_core/InitialOrbitFile.h
+    api/orbital_core/OrbitFileFormat.h
     api/orbital_core/forces/IForceModel.h
     api/orbital_core/forces/ForceField.h
     api/orbital_core/forces/PointMassHelpers.h
     api/orbital_core/forces/SunGravity.h
     api/orbital_core/forces/EihRelativity.h
     api/orbital_core/forces/SunJ2.h
-    api/orbital_core/forces/EarthJ2.h
+    api/orbital_core/forces/EarthZonalHarmonics.h
+    api/orbital_core/forces/PlanetaryZonalHarmonics.h
     api/orbital_core/perturbations/PlanetaryPerturbations.h
     api/orbital_core/perturbations/AsteroidPerturbations.h
     api/orbital_core/nongrav/NonGravModel.h
@@ -304,7 +307,6 @@ add_library(OrbitalCore SHARED
     src/propagator/RelativeMotionInternal.h
     src/uncertainty/LinearizedCovariance.h
     src/obs/IObservationReader.h    src/obs/ObservationReaders.cpp
-    src/obs/RwoReader.h             src/obs/RwoReader.cpp
     src/obs/Mpc80ColumnReader.h     src/obs/Mpc80ColumnReader.cpp
     api/orbital_core/obs/RadarObservation.h
     src/obs/RadarPrediction.h      src/obs/RadarPrediction.cpp
@@ -315,6 +317,7 @@ add_library(OrbitalCore SHARED
     src/obs/ObservationIdentity.cpp
     api/orbital_core/obs/AstrometricConvention.h src/obs/GaiaPhotocenter.h
     api/orbital_core/obs/GaiaFpr.h src/obs/GaiaFpr.cpp
+    src/obs/GaiaSnapshot.h src/obs/GaiaSnapshot.cpp
     api/orbital_core/obs/ObservatoryUpdates.h src/obs/ObservatoryUpdates.cpp
     api/orbital_core/obs/SbdbPhysical.h src/obs/SbdbPhysical.cpp
     api/orbital_core/obs/ParsedObservation.h
@@ -333,7 +336,9 @@ add_library(OrbitalCore SHARED
     src/NBodyPropagator.h           src/NBodyPropagator.cpp
     src/NBodyPropagator_SurfaceStop.cpp
     src/propagator/NBodyDynamics.h  src/propagator/NBodyDynamics.cpp
-    src/propagator/EarthJ2.cpp
+    src/propagator/EarthZonalHarmonics.cpp
+    src/propagator/PlanetaryZonalHarmonics.cpp
+    src/propagator/ZonalHarmonics.h
     src/propagator/ForceAudit.h     src/propagator/ForceAudit.cpp
     src/EnvironmentVariable.h      src/RuntimeData.cpp
     src/earth_orientation/EarthOrientation.h src/earth_orientation/EarthOrientation.cpp
@@ -387,7 +392,19 @@ add_library(OrbitalCore SHARED
     src/fit/FitPassRunner.h       src/fit/FitPassRunner.cpp
     src/fit/FitPipeline.cpp        src/fit/FitPipelineDetail.h
     src/export/Exporter.cpp
+    src/export/ExportBatch.cpp
+    src/export/SolutionSnapshot.cpp
+    src/io/InitialOrbitFile.cpp
+    src/export/ExportInternal.h
+    src/export/OrbitExportCommon.cpp
+    src/export/OefExporter.cpp
+    src/export/ReadableExporter.cpp
+    src/export/ResidualExporter.cpp
+    src/export/ReadableLayout.h
     src/export/OrbitSolution.cpp
+    src/export/OrbitReaderInternal.h
+    src/export/OefReader.cpp
+    src/export/ReadableReader.cpp
     src/fit/FitEpochPolicy.h       src/fit/FitEpochPolicy.cpp
     src/fit/HystereticRejector.h    src/fit/HystereticRejector.cpp
     src/fit/OppositionCoverage.h
@@ -422,10 +439,11 @@ target_sources(OrbitalCore PRIVATE
 )
 
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 if(NOT TARGET TrajectaHttp)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Common/Http TrajectaHttp_build)
 endif()
-target_link_libraries(OrbitalCore PRIVATE nlohmann_json::nlohmann_json TrajectaHttp)
+target_link_libraries(OrbitalCore PRIVATE nlohmann_json::nlohmann_json TrajectaHttp OpenSSL::Crypto)
 
 if(ORBITAL_CORE_BUILD_HAZARD)
     target_sources(OrbitalCore PRIVATE
@@ -683,7 +701,8 @@ add_executable(OrbitalCoreTests
     tests/AstrometryBiasTest.cpp
     tests/NutationTest.cpp
     tests/ResidualsTest.cpp
-    tests/EarthJ2Test.cpp
+    tests/EarthZonalHarmonicsTest.cpp
+    tests/PlanetaryZonalHarmonicsTest.cpp
 
     tests/EarthOrientationTest.cpp
     tests/HistoricalTimeTest.cpp

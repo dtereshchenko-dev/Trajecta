@@ -1,9 +1,10 @@
 #include "orbital_core/ObservationSet.h"
 
 #include "AstrometryBias.h"
-#include "FileReader.h"
+#include "io/DataSourceFactory.h"
 #include "logger/Logger.h"
 #include "obs/IObservationReader.h"
+#include "obs/GaiaSnapshot.h"
 #include "obs/ObservatoryCatalog.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/perturbations/AsteroidPerturbations.h"
@@ -53,13 +54,13 @@ namespace orbital_core {
 			return number > 0 && number <= 999999 ? 2000000 + number : 0;
 		}
 
-		std::string readFile(const std::filesystem::path& path)
+		std::shared_ptr<const std::string> readFile(const std::filesystem::path& path)
 		{
-			FileReader reader;
-			reader.read(path);
-			if (reader.error() != FileReader::Error::NoError)
-				throw std::runtime_error(reader.errorString() + ": " + path.string());
-			return reader.data();
+			const auto source = DataSourceFactory::open(path.string());
+			if (!source || !source->isOpen())
+				throw std::runtime_error((std::filesystem::exists(path) ? "Error reading file: " : "File not found: ") +
+				                         path.string());
+			return std::make_shared<const std::string>(source->text());
 		}
 
 		std::vector<ObsNode> makeObservations(std::span<const obs::ParsedObservation> parsed,
@@ -122,7 +123,11 @@ namespace orbital_core {
 	{
 		if (path.empty())
 			throw std::invalid_argument("Observation input path is empty");
-		const auto payload = readFile(path);
+		ObservationSet result;
+		result.source = path;
+		result.sourceBytes = readFile(path);
+		auto payload = *result.sourceBytes;
+		std::erase(payload, '\r');
 		const auto* reader = obs::selectObservationReader(payload);
 		if (!reader)
 			throw std::runtime_error("unrecognised observation format: " + path.string());
@@ -142,8 +147,6 @@ namespace orbital_core {
 		LOG_INFO << "Observation input: " << reader->formatName() << ", " << parsed.size() << " records, " << withSigma
 		         << " carrying observer sigmas";
 
-		ObservationSet result;
-		result.source = path;
 		result.format = reader->formatName();
 		bool hasGaia = false;
 		for (const auto& observation : parsed) {
@@ -179,6 +182,7 @@ namespace orbital_core {
 		result.visibilityDiagnostics = diagnoseObservationVisibility(result.all);
 		selectIodPool(parsed);
 		result.iod = makeObservations(parsed, catalog);
+		obs::restoreGaiaSnapshot(result);
 		return result;
 	}
 

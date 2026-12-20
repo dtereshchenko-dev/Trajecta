@@ -1,9 +1,12 @@
 #include <gtest/gtest.h>
 
 #include "orbital_core/Exporter.h"
+#include "orbital_core/FitPipeline.h"
+#include "orbital_core/InitialOrbitFile.h"
 #include "orbital_core/CometaryCoordinates.h"
 #include "orbital_core/Constants.h"
 #include "orbital_core/IEphemerisSource.h"
+#include "orbital_core/OrbitSolution.h"
 #include "orbital_core/StateVectors.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/hazard/PhaClassifier.h"
@@ -153,9 +156,10 @@ namespace {
 			}
 		}
 
-		ExportReport save(std::initializer_list<ExportProduct> products)
+		ExportReport save(std::initializer_list<ExportProduct> products, OrbitFileFormat format = OrbitFileFormat::Oef)
 		{
 			ExportContext context;
+			context.format = format;
 			context.objectName = "2020VV";
 			context.fitResult = &fit;
 			context.rootDirectory = root;
@@ -179,9 +183,25 @@ namespace {
 	};
 }  // namespace
 
+TEST_F(ExporterOefTest, ReadableExportReplacesObsoleteElementsAndRestoresCometaryState)
+{
+	const auto result = save({ExportProduct::All}, OrbitFileFormat::Readable);
+	const auto dir = result.directory;
+	ASSERT_TRUE(std::filesystem::exists(dir / "orbit_keplerian.txt"));
+	setCometaryOrbit(1.0001);
+	(void)save({ExportProduct::All}, OrbitFileFormat::Readable);
+	EXPECT_TRUE(std::filesystem::exists(dir / "orbit_cometary.txt"));
+	EXPECT_FALSE(std::filesystem::exists(dir / "orbit_keplerian.txt"));
+	EXPECT_FALSE(std::filesystem::exists(dir / "orbit_equinoctial.txt"));
+	const auto restored = loadOrbitSolution(dir / "orbit_cometary.txt");
+	EXPECT_LT((restored.nominal.getR() - fit.fitEpochOrbit->getR()).magnitude(), 1e-10);
+	EXPECT_LT((restored.nominal.getV() - fit.fitEpochOrbit->getV()).magnitude(), 1e-10);
+}
+
 TEST_F(ExporterOefTest, FullExportReplacesOnlyStaleAutomaticSolutionFiles)
 {
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2020VV";
 	context.fitResult = &fit;
 	context.rootDirectory = root;
@@ -229,11 +249,13 @@ TEST_F(ExporterOefTest, PartialExportDoesNotRemoveOtherSolutionFiles)
 TEST_F(ExporterOefTest, FailedFullExportDoesNotRemoveStaleSolutionFiles)
 {
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2020VV";
 	context.fitResult = &fit;
 	context.rootDirectory = root;
 	context.nominalEarthEntryError = "entry unavailable";
 	const auto first = Exporter::save(context, {ExportProduct::All});
+	const auto oldCartesian = readFileBytes(first.directory / "orbit_cartesian_oef.txt");
 	const auto oldSummary = readFileBytes(first.directory / "fit_summary.txt");
 	const auto oldKeplerian = readFileBytes(first.directory / "orbit_keplerian_oef.txt");
 
@@ -242,8 +264,47 @@ TEST_F(ExporterOefTest, FailedFullExportDoesNotRemoveStaleSolutionFiles)
 	fit.fitEpochOrbit->setV(Vec3D(std::sqrt(2.2 / 0.8), 0.0, 0.0));
 	context.nominalEarthEntryError.clear();
 	EXPECT_THROW((void)Exporter::save(context, {ExportProduct::All}), std::runtime_error);
+	EXPECT_EQ(readFileBytes(first.directory / "orbit_cartesian_oef.txt"), oldCartesian);
 	EXPECT_EQ(readFileBytes(first.directory / "fit_summary.txt"), oldSummary);
 	EXPECT_EQ(readFileBytes(first.directory / "orbit_keplerian_oef.txt"), oldKeplerian);
+}
+
+TEST_F(ExporterOefTest, FailedSnapshotKeepsPreviousReportsAndCompanionFiles)
+{
+	FitPipelineResult result;
+	result.fit = fit;
+	result.observations.objectName = "2020VV";
+	result.observations.source = root / "2020VV.xml";
+	result.observations.sourceBytes = std::make_shared<const std::string>("submitted\r\n");
+	result.initial.orbit = fit.orbit;
+	result.initial.supplied = true;
+	const auto dir = Exporter::saveSolution(result, {}, root).directory;
+	const auto cartesian = dir / "orbit_cartesian.txt";
+	const auto original = readFileBytes(cartesian);
+	const auto settings = readFileBytes(dir / "Trajecta.ini");
+	const auto saved = readInitialOrbitFile(dir / "initial_orbit.json");
+	ASSERT_TRUE(saved);
+	EXPECT_EQ(saved->epochMjd(), fit.orbit->epochMjd());
+	EXPECT_LT((saved->getV() - fit.orbit->getV()).magnitude(), 1e-14);
+	result.observations.source = dir / "2020VV.xml";
+	EXPECT_EQ(readFileBytes(result.observations.source), *result.observations.sourceBytes);
+	std::ofstream(result.observations.source) << "edited";
+
+	ASSERT_NO_FATAL_FAILURE(setCometaryOrbit(1.2));
+	result.fit = fit;
+	result.initial = {};
+	result.effectiveConfig.useWeights = true;
+	EXPECT_THROW((void)Exporter::saveSolution(result, {}, root), std::runtime_error);
+	EXPECT_EQ(readFileBytes(cartesian), original);
+	EXPECT_EQ(readFileBytes(dir / "Trajecta.ini"), settings);
+	EXPECT_EQ(readFileBytes(result.observations.source), "edited");
+	EXPECT_TRUE(std::filesystem::exists(dir / "initial_orbit.json"));
+	EXPECT_FALSE(std::filesystem::exists(dir / "orbit_cometary.txt"));
+
+	result.observations.sourceBytes = std::make_shared<const std::string>("edited");
+	(void)Exporter::saveSolution(result, {}, root);
+	EXPECT_FALSE(std::filesystem::exists(dir / "initial_orbit.json"));
+	EXPECT_TRUE(std::filesystem::exists(dir / "orbit_cometary.txt"));
 }
 
 TEST_F(ExporterOefTest, PhaExportRequiresKnownMagnitudeAndUsesSharedClassifier)
@@ -550,6 +611,7 @@ TEST_F(ExporterOefTest, UnsupportedCometaryChartStillExportsCartesianState)
 	fit.fitEpochOrbit->setR(Vec3D(0.8, 0.0, 0.0));
 	fit.fitEpochOrbit->setV(Vec3D(std::sqrt(2.2 / 0.8), 0.0, 0.0));
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2020VV";
 	context.fitResult = &fit;
 	context.rootDirectory = root;

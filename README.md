@@ -120,8 +120,9 @@ interactive reports.
 
 The dynamics include the Sun, planets, Moon and Pluto, with planetary positions
 from the selected DE440 or DE441 planetary ephemeris and optional perturbations from the SB441-N16 asteroid ephemeris.
-They include EIH relativistic corrections, solar J2 and Earth J2/J3/J4 near
-Earth, with a time-dependent Earth pole when orientation data are available.
+The model includes EIH relativistic corrections and solar J2. Within 0.1 AU of
+an enabled planet, Trajecta applies configurable zonal harmonics for Earth
+and automatic zonal harmonics for Mars, Jupiter, Saturn, Uranus and Neptune.
 RA15 and IAS15 integrators and non-gravitational models are available.
 
 ## Limitations and development status

@@ -1,4 +1,5 @@
 #include "orbital_core/ObservationSet.h"
+#include "orbital_core/InitialOrbitFile.h"
 #include <utility>
 #include "hazard/LovCoordinateChart.h"
 #include "NBodyPropagator.h"
@@ -513,6 +514,7 @@ namespace {
 		}
 
 		orbital_core::FitPipelineInput input{observations, std::nullopt};
+		input.initialOrbit = orbital_core::readInitialOrbitForObservations(opt.input);
 		if (opt.outputEpochMjdOverride > 0.0) {
 			input.outputEpochJdTdb = opt.outputEpochMjdOverride + 2400000.5;
 			std::cout << "[Astrometry] output epoch forced to MJD " << std::fixed << std::setprecision(6)
@@ -959,20 +961,7 @@ int main(int argc, char* argv[])
 
 		std::filesystem::path solutionDirectory;
 		{
-			const auto& observations = result.observations;
-			orbital_core::ExportContext exportContext;
-			exportContext.objectName =
-			    observations.objectName.empty() ? observations.source.stem().string() : observations.objectName;
-			exportContext.fitResult = &result.fit;
-			exportContext.nominalEarthEntry = result.nominalEarthEntry ? &*result.nominalEarthEntry : nullptr;
-			exportContext.nominalEarthEntryError = result.nominalEarthEntryError;
-			exportContext.observations = observations.all;
-			exportContext.gaiaPhotocenterRadiusKm = observations.gaiaPhotocenterRadiusKm;
-			exportContext.weightProfile = opt.cfg.weightProfile;
-			exportContext.useWeights = opt.cfg.useWeights;
-			exportContext.cometPhotometry = result.usesCometPhotometry();
-			exportContext.photometry = result.effectiveConfig.photometry;
-			const auto exportReport = orbital_core::Exporter::save(exportContext, {orbital_core::ExportProduct::All});
+			const auto exportReport = orbital_core::Exporter::saveSolution(result);
 			solutionDirectory = exportReport.directory;
 			std::cout << "Fit export written to: " << exportReport.directory.string() << '\n';
 		}

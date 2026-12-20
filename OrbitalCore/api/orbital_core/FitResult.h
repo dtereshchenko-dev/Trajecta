@@ -9,9 +9,17 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace orbital_core {
+
+	struct FitEphemerisProvenance {
+		std::string planetaryName;
+		std::string planetaryFile;
+		std::string asteroidFile;
+		bool asteroidUsed{false};
+	};
 
 	// 6×6 cartesian (R [AU], V [AU/day]) state covariance, heliocentric
 	// ecliptic.  Same `DontAlign` storage convention as ElementCov6x6
@@ -152,6 +160,7 @@ namespace orbital_core {
 
 		NonGravModel finalNonGrav;
 		Uncertainty uncertainty;
+		std::optional<FitEphemerisProvenance> ephemerides;
 		// Unweighted angular RMS in arcsec, independent of residual row output.
 		double cost{0.0};
 		// Dimensionless sqrt(r^T W r / m) for the final fitted observations,

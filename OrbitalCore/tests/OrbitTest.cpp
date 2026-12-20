@@ -86,6 +86,36 @@ TEST(Orbit, CometPeriodAndTisserandClassificationsAreIndependent)
 	EXPECT_EQ(notComet.tisserand, Tisserand::Unknown);
 }
 
+TEST(Orbit, JupiterTisserandParameterUsesEllipticOrbitalElements)
+{
+	Orbit orbit;
+	orbit.setType(OrbitType::Elliptical);
+	orbit.setSemiMajorAxis(5.203363);
+	orbit.setExcentricity(0.0);
+	orbit.setInclination(0.0);
+	auto value = orbital_core::jupiterTisserandParameter(orbit);
+	ASSERT_TRUE(value);
+	EXPECT_NEAR(*value, 3.0, 1e-14);
+	orbit.setInclination(Constants::PI);
+	value = orbital_core::jupiterTisserandParameter(orbit);
+	ASSERT_TRUE(value);
+	EXPECT_NEAR(*value, -1.0, 1e-14);
+	orbit.setSemiMajorAxis(4.0886685722087837);
+	orbit.setExcentricity(0.70452074003199194);
+	orbit.setInclination(11.738823124756768 * Constants::DEG_TO_RAD);
+	value = orbital_core::jupiterTisserandParameter(orbit);
+	ASSERT_TRUE(value);
+	EXPECT_NEAR(*value, 2.504497710745426, 1e-14);
+	orbit.setType(OrbitType::Hyperbolic);
+	EXPECT_FALSE(orbital_core::jupiterTisserandParameter(orbit));
+	orbit.setType(OrbitType::Elliptical);
+	orbit.setExcentricity(1.0);
+	EXPECT_FALSE(orbital_core::jupiterTisserandParameter(orbit));
+	orbit.setExcentricity(0.5);
+	orbit.setSemiMajorAxis(0.0);
+	EXPECT_FALSE(orbital_core::jupiterTisserandParameter(orbit));
+}
+
 TEST(Orbit, FitResultClassRequiresConvergenceForOrbitalGroups)
 {
 	using Class = orbital_core::OrbitalClass;

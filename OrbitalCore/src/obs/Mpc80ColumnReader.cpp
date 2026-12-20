@@ -91,6 +91,8 @@ namespace orbital_core::obs {
 			begin = end + 1;
 			if (line.empty())
 				continue;
+			if (line == "END_OF_HEADER" || line == "END_OF_HEADER\r")
+				return false;
 
 			if (line.size() >= 80 && (line[44] == '+' || line[44] == '-' || line[14] == 'R' || line[14] == 'Q'))
 				return true;

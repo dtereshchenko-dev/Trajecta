@@ -9,6 +9,7 @@
 #include <QSaveFile>
 #include <QTimeZone>
 #include <orbital_core/OrbitSolution.h>
+#include <orbital_core/OrbitFileFormat.h>
 #include <orbital_core/Constants.h>
 #include <orbital_core/TimeScale.h>
 #include <orbital_core/hazard/BodyFixedFrame.h>
@@ -194,10 +195,20 @@ namespace atmosphere {
 		for (std::size_t i = 0; i < result.events.size(); ++i)
 			require(result.events[i].entries.size() == expected[i], "MC event crossing count mismatch");
 		const auto work = QFileInfo(path).absoluteDir().filePath("work");
-		QDirIterator oefs(work, {"orbit_equinoctial_oef.txt"}, QDir::Files, QDirIterator::Subdirectories);
-		if (oefs.hasNext()) {
-			result.photometryPath = oefs.next();
-			require(!oefs.hasNext(), "Ambiguous source solution inside MC archive");
+		const auto findPhotometry = [&](const QString& name) {
+			QDirIterator files(work, {name}, QDir::Files, QDirIterator::Subdirectories);
+			const auto found = files.hasNext() ? files.next() : QString{};
+			require(!files.hasNext(), "Ambiguous source solution inside MC archive");
+			return found;
+		};
+		// Older MC archives exported equinoctial elements without a Cartesian state.
+		for (const auto* name : orbital_core::orbitFileCandidates(orbital_core::readableFiles.cartesian,
+		                                                          orbital_core::oefFiles.equinoctial)) {
+			result.photometryPath = findPhotometry(QString::fromLatin1(name));
+			if (!result.photometryPath.isEmpty())
+				break;
+		}
+		if (!result.photometryPath.isEmpty()) {
 			result.photometryHash = hash(read(result.photometryPath));
 			result.magnitude =
 			    orbital_core::loadOrbitSolution(std::filesystem::path(result.photometryPath.toStdWString()))

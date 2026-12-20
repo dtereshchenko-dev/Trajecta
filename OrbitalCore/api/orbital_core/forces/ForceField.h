@@ -33,7 +33,7 @@ namespace orbital_core::forces {
 		// Applies fn to each force in evaluation order. Diagnostics use it to
 		// accumulate through a shared context and difference the running total,
 		// which is the only decomposition consistent with the inter-force
-		// ephemeris cache PlanetaryPerturbations fills for EIH and EarthJ2.
+		// ephemeris cache PlanetaryPerturbations fills for EIH and the zonal forces.
 		template <typename Fn>
 		void forEach(Fn&& fn) const
 		{

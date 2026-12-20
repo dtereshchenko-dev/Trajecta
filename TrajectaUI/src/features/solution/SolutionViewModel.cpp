@@ -105,7 +105,7 @@ QString SolutionViewModel::initialStateSource() const
 {
 	if (!m_snapshot || !m_snapshot->initial.orbit || m_snapshot->initial.method.empty())
 		return {};
-	return m_snapshot->initial.method == "Supplied state" ? QStringLiteral("file") : QStringLiteral("automatic");
+	return m_snapshot->initial.supplied ? QStringLiteral("file") : QStringLiteral("automatic");
 }
 
 QVariantMap SolutionViewModel::nominalEarthEntry() const

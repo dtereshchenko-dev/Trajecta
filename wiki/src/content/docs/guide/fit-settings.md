@@ -90,7 +90,12 @@ The same page controls additional accelerations:
   Earth-gravity terms. It does not change the orientation used for observatory
   positions or other coordinate transformations.
 
-Solar J2 is included in N-body propagation and has no separate switch. By
+For Mars, Jupiter, Saturn, Uranus and Neptune, enabling the planet also enables
+its [zonal harmonics](../../reference/dynamics/#zonal-harmonics) at distances
+below 0.1 AU from the system barycentre. There are no separate switches for
+these terms. **Earth gravity** and **Earth pole** affect Earth only.
+
+Solar J2 is included in N-body propagation without a distance cutoff. By
 default, full EIH, Earth J2/J3/J4 and the time-varying pole are enabled.
 
 These choices are used in the orbit fit and subsequent calculations based on

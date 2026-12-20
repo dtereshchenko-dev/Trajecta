@@ -490,7 +490,7 @@ namespace orbital_core::fit {
 		out.elliptical = true;
 
 		constexpr double kDaysYr = 365.25;
-		constexpr double kUconst = 1.49;
+		const double kUconst = std::log(648000.0) / 9.0;
 		constexpr double kRunoffCoeff = 3.0 * 3600.0 * (180.0 / Constants::PI) * Constants::GAUSS_K;
 
 		const double a = orbit.getSemiMajorAxis();
@@ -511,7 +511,7 @@ namespace orbital_core::fit {
 		if (!(out.runoff > 0.0) || !std::isfinite(out.runoff))
 			return out;
 
-		out.u = std::log(out.runoff) / kUconst + 1.0;
+		out.u = std::clamp(std::floor(std::log(out.runoff) / kUconst) + 1.0, 0.0, 9.0);
 		out.valid = std::isfinite(out.u);
 		return out;
 	}
@@ -531,7 +531,7 @@ namespace orbital_core::fit {
 		}
 
 		LOG_INFO << std::scientific << std::setprecision(3) << "Orbit quality: runoff = " << metrics.runoff
-		         << " arcsec → U = " << std::fixed << std::setprecision(2) << metrics.u;
+		         << " arcsec → U = " << static_cast<int>(metrics.u);
 	}
 
 	std::vector<double> OrbitFitUncertainty::orbitalElements(const Orbit& orbit)

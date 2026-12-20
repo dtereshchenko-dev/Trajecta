@@ -57,8 +57,8 @@ void OrbitEngine::prepareFile(const QString& path)
 	    m_worker,
 	    [this, path, cancel] {
 		    try {
-			    auto observations = std::make_shared<orbital_core::ObservationSet>(
-			        orbital_core::loadObservations(std::filesystem::path(path.toStdWString())));
+			    auto observations =
+			        std::make_shared<orbital_core::ObservationSet>(orbital_core::loadObservations(path.toStdWString()));
 			    if (cancel.stop_requested())
 				    throw std::runtime_error("Cancelled");
 			    QMetaObject::invokeMethod(
@@ -132,11 +132,12 @@ void OrbitEngine::downloadGaiaFpr(orbital_core::ObservationSet observations,
 				    if (cancel.stop_requested())
 					    throw;
 			    }
-			    const auto gaia =
+			    auto gaia =
 			        orbital_core::obs::downloadGaiaFpr(observations.targetNaifId - 2000000, cacheDirectory, cancel);
 			    if (cancel.stop_requested())
 				    throw std::runtime_error("Cancelled");
 			    auto merged = orbital_core::withGaiaFprObservations(observations, gaia.observations, radius);
+			    merged.gaiaFprResponse = std::make_shared<const std::string>(std::move(gaia.response));
 			    merged.gaiaRadiusSource = radiusSource;
 			    const bool cached = gaia.source == orbital_core::obs::GaiaFprSource::Cache;
 			    if (cached)

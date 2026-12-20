@@ -104,8 +104,8 @@ namespace orbital_core {
 				if (input_.initialOrbit) {
 					fit::reportProgress(control_, "Using supplied initial orbit");
 					output_.initial = {std::make_shared<Orbit>(*input_.initialOrbit), "Supplied state",
-					                   input_.initialOrbit->getR().magnitude(),
-					                   input_.initialOrbit->getV().magnitude()};
+					                   input_.initialOrbit->getR().magnitude(), input_.initialOrbit->getV().magnitude(),
+					                   true};
 				} else {
 					fit::reportProgress(control_, "Starting IOD");
 					iod = Calculations::bestInitialOrbit(iod_, optical_, output_.effectiveConfig.weightProfile);

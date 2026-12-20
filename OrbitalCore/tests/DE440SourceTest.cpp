@@ -3,7 +3,7 @@
 #include "orbital_core/RuntimeData.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/forces/EihRelativity.h"
-#include "orbital_core/forces/EarthJ2.h"
+#include "orbital_core/forces/EarthZonalHarmonics.h"
 #include "orbital_core/forces/SunJ2.h"
 #include "orbital_core/forces/SunGravity.h"
 #include "orbital_core/perturbations/PlanetaryPerturbations.h"
@@ -417,10 +417,10 @@ TEST_F(DE440SourceTest, EarthEncounterTraceWithExplicitOriginConversion)
 	const Vec3D expectedRelativistic(7.96710732699091634e-12, 2.823323567840220308e-12, 3.39526183271393626e-15);
 	EXPECT_LT((relativistic - expectedRelativistic).magnitude(), 2.0e-18);
 
-	Vec3D earthJ2;
-	ocf::EarthJ2{}.evaluate(ctx, earthJ2, dadr, dadv);
-	const Vec3D expectedEarthJ2(-4.71733490587118050e-15, 3.12210868382546784e-14, 3.69696738421058433e-14);
-	EXPECT_LT((earthJ2 - expectedEarthJ2).magnitude(), 3.0e-16);
+	Vec3D earthZonals;
+	ocf::EarthZonalHarmonics{}.evaluate(ctx, earthZonals, dadr, dadv);
+	const Vec3D expectedEarthZonals(-4.71733490587118050e-15, 3.12210868382546784e-14, 3.69696738421058433e-14);
+	EXPECT_LT((earthZonals - expectedEarthZonals).magnitude(), 3.0e-16);
 }
 
 TEST_F(DE440SourceTest, PositionReturnsEclipticCoordinates)

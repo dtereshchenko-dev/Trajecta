@@ -220,6 +220,22 @@ orbital_core::OrbitalClass orbital_core::orbitalClassification(const Orbit& orbi
 	return Class::Unknown;
 }
 
+std::optional<double> orbital_core::jupiterTisserandParameter(const Orbit& orbit) noexcept
+{
+	if (orbit.getType() != OrbitType::Elliptical)
+		return std::nullopt;
+	const double a = orbit.getSemiMajorAxis();
+	const double e = orbit.getExcentricity();
+	const double inclination = orbit.getInclination();
+	if (!std::isfinite(a) || !(a > 0.0) || !std::isfinite(e) || e < 0.0 || e >= 1.0 || !std::isfinite(inclination) ||
+	    inclination < 0.0 || inclination > Constants::PI)
+		return std::nullopt;
+	const double value =
+	    Constants::JUPITER_TISSERAND_AXIS_AU / a +
+	    2.0 * std::cos(inclination) * std::sqrt((a / Constants::JUPITER_TISSERAND_AXIS_AU) * (1.0 - e * e));
+	return std::isfinite(value) ? std::optional<double>{value} : std::nullopt;
+}
+
 orbital_core::CometOrbitClasses orbital_core::cometOrbitClasses(const Orbit& orbit,
                                                                 std::string_view designation) noexcept
 {
@@ -237,19 +253,14 @@ orbital_core::CometOrbitClasses orbital_core::cometOrbitClasses(const Orbit& orb
 		else if (period <= 200.0 * 365.25)
 			result.period = CometPeriodClass::HalleyType;
 	}
-	const double inclination = orbit.getInclination();
-	if (!std::isfinite(inclination) || inclination < 0.0 || inclination > Constants::PI)
+	const auto tisserand = jupiterTisserandParameter(orbit);
+	if (!tisserand)
 		return result;
-	constexpr double jupiterAxisAu = 5.2044;
-	const double tisserand =
-	    jupiterAxisAu / a + 2.0 * std::cos(inclination) * std::sqrt((a / jupiterAxisAu) * (1.0 - e * e));
-	if (!std::isfinite(tisserand))
-		return result;
-	if (tisserand > 3.0 && a < jupiterAxisAu)
+	if (*tisserand > 3.0 && a < Constants::JUPITER_TISSERAND_AXIS_AU)
 		result.tisserand = CometTisserandClass::EnckeType;
-	else if (tisserand > 3.0 && a > jupiterAxisAu)
+	else if (*tisserand > 3.0 && a > Constants::JUPITER_TISSERAND_AXIS_AU)
 		result.tisserand = CometTisserandClass::ChironType;
-	else if (tisserand > 2.0 && tisserand < 3.0)
+	else if (*tisserand > 2.0 && *tisserand < 3.0)
 		result.tisserand = CometTisserandClass::JupiterFamily;
 	return result;
 }

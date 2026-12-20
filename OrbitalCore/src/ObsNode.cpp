@@ -86,7 +86,6 @@ ObsNode::ObsNode(const orbital_core::obs::ParsedObservation& data, const Observa
 		    "'";
 	}
 
-	importedFit = data.importedFit;
 	rovingObserver = data.rovingObserver;
 	if (rovingObserver) {
 		if (data.isSatellite || data.radar)

@@ -134,7 +134,7 @@ ColumnLayout {
         }
         CustomText {
             objectName: "orbit-quality-value"
-            text: UI.number(table.solution.orbitQualityU, 1)
+            text: UI.fullPrecision(table.solution.orbitQualityU)
             numeric: true
             font.pixelSize: 11
         }

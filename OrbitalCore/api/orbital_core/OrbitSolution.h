@@ -7,6 +7,18 @@
 
 namespace orbital_core {
 
+	struct CometPhotometry {
+		std::optional<double> totalAbsoluteMagnitude;
+		std::optional<double> nuclearAbsoluteMagnitude;
+		std::optional<double> totalPhotometricSigma;
+		std::optional<double> nuclearPhotometricSigma;
+		std::optional<double> totalOrbitSigma;
+		std::optional<double> nuclearOrbitSigma;
+		double k1{10.0};
+		double k2{10.0};
+		double nuclearPhaseCoefficient{0.0};
+	};
+
 	struct OrbitSolution {
 		std::string objectName;
 		Orbit nominal;
@@ -15,12 +27,11 @@ namespace orbital_core {
 		NonGravModel nonGrav;
 		std::optional<double> absoluteMagnitude;
 		double slopeG{0.15};
+		std::optional<CometPhotometry> cometPhotometry;
 	};
 
-	// Reads standalone OEF2.0 ML (CAR/EQU/KEP/COT), including LSP/NGR
-	// and full cross-covariance, plus Core's OC-OEF1.0 for nonstandard force laws.
-	// OC-OEF1.0 requires a reader that supports this extension.
-	// A directory selects orbit_cartesian_oef.txt.
+	// Reads the active readable format or a legacy OEF2.0/OC-OEF1.0 solution.
+	// A directory selects the active Cartesian file, falling back to a legacy archive.
 	// Epochs are converted to model TDB. Unsupported models/frames and incomplete
 	// matrices fail explicitly; sidecars are not read.
 	// No fitting, covariance rescaling or repair is performed.

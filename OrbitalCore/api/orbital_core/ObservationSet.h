@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -45,6 +46,9 @@ namespace orbital_core {
 		std::vector<ObservationVisibilityDiagnostic> visibilityDiagnostics;
 		std::optional<double> gaiaPhotocenterRadiusKm;
 		GaiaRadiusSource gaiaRadiusSource{GaiaRadiusSource::Unknown};
+		// Preserve the input across preparation and refits, independently of the files on disk.
+		std::shared_ptr<const std::string> sourceBytes;
+		std::shared_ptr<const std::string> gaiaFprResponse;
 	};
 
 	struct GaiaFprObservation {

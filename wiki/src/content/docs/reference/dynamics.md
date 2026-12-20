@@ -33,10 +33,10 @@ force evaluation, the acceleration combines:
 | Massive asteroids | Optional direct perturbations from the SB441-N16 kernel. |
 | Relativity | Configurable Einstein–Infeld–Hoffmann (EIH) correction. |
 | Solar oblateness | Solar J2, with a fixed tilted pole in the J2000 frame. |
-| Earth oblateness | Configurable Earth J2, J3 and J4 within 0.1 AU of Earth. |
+| Planetary zonal harmonics | Corrections for the non-spherical gravity of Earth, Mars, Jupiter, Saturn, Uranus and Neptune at distances below 0.1 AU. |
 | Non-gravitational | An optional acceleration defined by the selected model and parameters. |
 
-The selected DE440 or DE441 ephemeris supplies body states and gravitational parameters. If the selected
+The selected DE440 or DE441 ephemeris supplies body states and point-mass gravitational parameters. If the selected
 calculation enables massive asteroids, SB441-N16 must also be available. Its
 asteroid point-mass terms are separate from the EIH correction. A body's
 selection in **Forces** controls its direct contribution; the Sun's
@@ -45,18 +45,39 @@ For a connected planetary ephemeris, or for SB441-N16 when enabled, propagation 
 an error if a required state is unavailable at an evaluation epoch. It does not
 extrapolate the kernel or silently omit an enabled asteroid.
 
-The Earth zonal terms are applied only while Earth is enabled and the object
-is within 0.1 AU of its centre. Their axis can follow the modelled Earth pole at
-the calculation epoch or remain fixed at the J2000 pole. Solar J2 uses a fixed
-DE440 J2 and reference-radius pair with either planetary ephemeris. Full EIH includes the Sun and enabled planetary
-bodies in the outer sum; the Sun-only option retains planetary terms in the
-inner sums. EIH can also be disabled. The Earth-pole choice applies to the
-zonal gravity model; it does not change Earth orientation for observers or
-coordinate transformations.
+Full EIH includes the Sun and enabled planetary bodies in the outer sum; the
+Sun-only option retains planetary terms in the inner sums. EIH can also be
+disabled.
 
 For an object identified as one of the perturbers, the corresponding direct
 self-perturbation can be excluded through its target identifier. Compare force
 settings and kernels when comparing trajectories produced by different tools.
+
+## Zonal harmonics
+
+At each force evaluation, Trajecta applies a planet's zonal terms only if
+the planet is enabled in **Forces** and the distance to the centre listed
+below is **less than 0.1 AU**. The cutoff applies to the zonal correction,
+not to the planet's point-mass gravity.
+
+| Planet | Nonzero terms | Centre used for the correction | Settings |
+| --- | --- | --- | --- |
+| Earth | J2, J3, J4 | Earth's centre | Each term can be switched on or off. |
+| Mars, Jupiter | J2, J3, J4 | Planetary system barycentre | Automatic |
+| Saturn, Uranus, Neptune | J2, J4 | Planetary system barycentre | Automatic; J3 is set to zero. |
+
+For Earth, the gravity axis can follow the modelled pole at the calculation
+epoch or remain fixed at the J2000 pole. This choice does not affect
+observatory positions or other coordinate transformations.
+
+For the other five planets, Trajecta uses the system barycentre from
+[DE440 or DE441](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440_and_de441.pdf)
+as an approximation to the planet's centre. The model uses a fixed set of
+gravity coefficients and a reference radius for each planet. It does not
+model the individual gravitational pulls of those planets' moons.
+
+Solar J2 uses the same DE440 coefficient and reference radius with either
+planetary ephemeris. The planetary distance cutoff does not apply to the Sun.
 
 ## Non-gravitational acceleration
 

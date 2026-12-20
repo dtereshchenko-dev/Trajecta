@@ -53,6 +53,30 @@ namespace {
 	}
 }  // namespace
 
+TEST(OrbitFitUncertaintyTest, OrbitQualityUsesMpcIntegerBinsAndLimits)
+{
+	const auto orbit = cometOrbit(0.5);
+	ASSERT_TRUE(orbit);
+	const double a = orbit->getSemiMajorAxis();
+	const double periodYears = Constants::TWOPI * std::sqrt(a * a * a / Constants::GM_SUN) / 365.25;
+	const double coefficient = 3.0 * 3600.0 * (180.0 / Constants::PI) * Constants::GAUSS_K;
+	const double secondBoundary = std::exp(std::log(648000.0) / 9.0);
+	const std::array<double, 6> runoff = {
+	    0.01, 0.999999, 1.000001, secondBoundary * 0.999999, secondBoundary * 1.000001, 1e9};
+	const std::array<double, 6> expected = {0, 0, 1, 1, 2, 9};
+	orbital_core::uncertainty::DerivedSigmas sigmas;
+	sigmas.sigma_inv_a = 0.0;
+	for (std::size_t i = 0; i < runoff.size(); ++i) {
+		sigmas.sigma_Tp = runoff[i] * periodYears / (coefficient * orbit->getExcentricity());
+		EXPECT_DOUBLE_EQ(OrbitFitUncertainty::orbitQualityU(*orbit, sigmas), expected[i]);
+	}
+	sigmas.sigma_Tp = 0.0;
+	EXPECT_TRUE(std::isnan(OrbitFitUncertainty::orbitQualityU(*orbit, sigmas)));
+	const auto hyperbolic = cometOrbit(1.2);
+	ASSERT_TRUE(hyperbolic);
+	EXPECT_TRUE(std::isnan(OrbitFitUncertainty::orbitQualityU(*hyperbolic, sigmas)));
+}
+
 TEST(OrbitFitUncertaintyTest, CartesianCovarianceProjectionMatchesReference)
 {
 	// Central differences, ECLM J2000, AU and AU/day.

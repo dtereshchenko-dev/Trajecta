@@ -117,21 +117,12 @@ namespace orbital_core::obs {
 		       technique == Technique::ReplacedPhotographic;
 	}
 
-	// Archived RWO diagnostics, not manual include/exclude instructions for a new
-	// fit. Optical bias/residuals are sky-plane arcseconds; radar uses channel units.
-	struct ImportedObservationFit {
-		bool selected{true};
-		double bias1{}, bias2{};
-		bool forceWeight1{}, forceWeight2{};
-		std::optional<double> residual1, residual2;
-	};
-
 	struct ParsedObservation {
 		// ---- submitted time ----
 		// `jd` is always populated.  The split form mirrors reference and keeps tens
 		// of microseconds that would be lost by adding a fractional day to a full
 		// Julian date; readers that have it set `hasSplitUtc`. The legacy UTC-named
-		// split fields use timeScale too: MPC/RWO before 1972 are UT1, including
+		// split fields use timeScale too: MPC records before 1972 are UT1, including
 		// legacy MPC records wrapped in ADES; native ADES is UTC.
 		double jd = 0.0;
 		double utcSecondsOfDay = 0.0;
@@ -181,7 +172,6 @@ namespace orbital_core::obs {
 		std::string magnitudeText;
 		std::optional<RovingObserver> rovingObserver;
 		std::string sourceFormat;
-		std::optional<ImportedObservationFit> importedFit;
 		std::optional<RadarObservation> radar;
 
 		int utcMjdDay = 0;

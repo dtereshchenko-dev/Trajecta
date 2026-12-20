@@ -39,6 +39,7 @@ namespace orbital_core {
 		std::string method;
 		double distanceAu{};
 		double speedAuPerDay{};
+		bool supplied{};
 	};
 
 	struct ArcExtensionInfo {

@@ -9,7 +9,9 @@
 #include "controllers/OrbitEngine.h"
 #include "controllers/OrbitWorker.h"
 #include "app/ApplicationSession.h"
-#include "io/InitialOrbitFile.h"
+#include "orbital_core/InitialOrbitFile.h"
+#include "orbital_core/Exporter.h"
+#include "orbital_core/obs/GaiaFpr.h"
 #include "orbital_core/TimeScale.h"
 #include "settings/FitSettingsAggregator.h"
 #include "settings/PerturbationsSettings.h"
@@ -24,6 +26,74 @@ class TestOrbitEngine : public QObject {
 
    private slots:
 
+	void savedObservationsReplayGaiaWithoutOriginalFile()
+	{
+		namespace oc = orbital_core;
+		DE440Source ephemeris;
+		if (!ephemeris.isAvailable())
+			QSKIP("DE440 is not available");
+		auto* previous = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([&] { setDefaultEphemerisSource(previous); });
+		setDefaultEphemerisSource(&ephemeris);
+		QTemporaryDir input, output;
+		QVERIFY(input.isValid() && output.isValid());
+		const QByteArray bytes =
+		    "# version=2022\r\npermID|mode|stn|obsTime|ra|dec|astCat\r\n"
+		    "99942|CCD|691|2004-03-15T02:35:21.696Z|61.53367|16.91794|USNOB1\r\n"
+		    "99942|CCD|691|2004-03-15T02:45:21.696Z|61.53368|16.91795|USNOB1\r\n"
+		    "99942|CCD|691|2004-03-15T02:55:21.696Z|61.53369|16.91796|USNOB1\r\n";
+		QFile source(input.filePath("99942, Apophis.psv"));
+		QVERIFY(source.open(QIODevice::WriteOnly));
+		QCOMPARE(source.write(bytes), bytes.size());
+		source.close();
+		oc::ObservationSet original;
+		QVERIFY_THROWS_NO_EXCEPTION(original = oc::loadObservations(source.fileName().toStdWString()));
+		QVERIFY(source.remove());
+
+		const auto response = std::make_shared<const std::string>(R"({"metadata":[
+			{"name":"transit_id"},{"name":"number_mp"},{"name":"epoch_utc"},{"name":"ra"},{"name":"dec"},
+			{"name":"ra_error_systematic"},{"name":"dec_error_systematic"},{"name":"ra_dec_correlation_systematic"},
+			{"name":"ra_error_random"},{"name":"dec_error_random"},{"name":"ra_dec_correlation_random"},
+			{"name":"x_gaia_geocentric"},{"name":"y_gaia_geocentric"},{"name":"z_gaia_geocentric"}],
+			"data":[[90071992547409921,99942,2000,120,20,2,3,0.5,4,5,-0.2,0.01,0.02,0.03]]})");
+		oc::ObservationSet merged;
+		QVERIFY_THROWS_NO_EXCEPTION(
+		    merged = oc::withGaiaFprObservations(original, oc::obs::parseGaiaFprResponse(*response, 99942), 0.17));
+		merged.gaiaFprResponse = response;
+		merged.gaiaRadiusSource = oc::GaiaRadiusSource::Sbdb;
+		const auto save = [&](const oc::ObservationSet& observations) {
+			oc::FitPipelineResult result;
+			result.observations = oc::prepareObservationCopy(observations);
+			result.effectiveConfig.gaiaPhotocenterRadiusKm = observations.gaiaPhotocenterRadiusKm;
+			result.fit.orbit =
+			    make_orbit_from_states_vectors(StateVectors({1.2, 0.1, 0.03}, {0.1, 0.9, 0.1}), 2460000.5);
+			result.fit.uncertainty.fitParameterCovariance = oc::FitParameterCovariance::Identity(6, 6) * 1e-8;
+			for (const auto& observation : observations.all)
+				result.fit.residuals.add(Residual{.jd = observation.JD, .astrometricWeight = ResidualWeight{}});
+			return oc::Exporter::saveSolution(result, {}, output.path().toStdWString()).directory;
+		};
+		const QDir folder(QString::fromStdWString(save(merged).wstring()));
+		const auto copy = folder.filePath("99942, Apophis.psv");
+		QSettings settings(folder.filePath("Trajecta.ini"), QSettings::IniFormat);
+		QCOMPARE(settings.value("gaiaFpr/source").toString(), QFileInfo(copy).fileName());
+		oc::ObservationSet restored;
+		QVERIFY_THROWS_NO_EXCEPTION(restored = oc::loadObservations(copy.toStdWString()));
+		QCOMPARE(*restored.sourceBytes, bytes.toStdString());
+		QCOMPARE(restored.all.size(), original.all.size() + 1);
+		QCOMPARE(restored.all.back().rmsCorr, merged.all.back().rmsCorr);
+		QCOMPARE(restored.all.back().satelliteOffsetEclAu.x, merged.all.back().satelliteOffsetEclAu.x);
+		QCOMPARE(restored.gaiaRadiusSource, merged.gaiaRadiusSource);
+		QVERIFY(restored.gaiaPhotocenterRadiusKm == merged.gaiaPhotocenterRadiusKm);
+		QFile gaia(folder.filePath("gaia_fpr.json"));
+		QVERIFY(gaia.open(QIODevice::Append));
+		QCOMPARE(gaia.write(" "), 1);
+		gaia.close();
+		QVERIFY_THROWS_EXCEPTION(std::runtime_error, (void)oc::loadObservations(copy.toStdWString()));
+		QVERIFY_THROWS_NO_EXCEPTION(save(original));
+		QVERIFY(gaia.exists());
+		QCOMPARE(oc::loadObservations(copy.toStdWString()).all.size(), original.all.size());
+	}
+
 	void initialOrbitJsonValidatesAndConverts()
 	{
 		QTemporaryDir dir;
@@ -33,7 +103,7 @@ class TestOrbitEngine : public QObject {
 		example.write(
 		    R"({"epoch":{"value":2454710.89569572,"format":"JD","scale":"TT"},"center":"Sun","frame":"EQUM J2000","position_unit":"AU","velocity_unit":"AU/day","position":[19.862281161512,-2.970386735580,-1.623653843960],"velocity":[0.000396154933000,0.003119632771205,0.001330949998025]})");
 		example.close();
-		const auto orbit = readInitialOrbitFile(example.fileName());
+		const auto orbit = orbital_core::readInitialOrbitFile(example.fileName().toStdWString());
 		QVERIFY(orbit);
 		const double expected = orbital_core::time::toMjdTdb(54710.39569572, orbital_core::time::Scale::TT);
 		QVERIFY(std::abs(orbit->epochMjd() - expected) < 1e-9);
@@ -44,7 +114,8 @@ class TestOrbitEngine : public QObject {
 		invalid.write(
 		    R"({"epoch":{"value":2454710.0,"format":"JD","scale":"GPS"},"center":"Sun","frame":"EQUM J2000","position_unit":"AU","velocity_unit":"AU/day","position":[1,2,3],"velocity":[0.01,0.02,0.03]})");
 		invalid.close();
-		QVERIFY_EXCEPTION_THROWN((void)readInitialOrbitFile(invalid.fileName()), std::invalid_argument);
+		QVERIFY_EXCEPTION_THROWN((void)orbital_core::readInitialOrbitFile(invalid.fileName().toStdWString()),
+		                         std::invalid_argument);
 	}
 
 	void earthCenteredStateConvertsUnitsTimeAndFrame()
@@ -87,7 +158,7 @@ class TestOrbitEngine : public QObject {
 		auto* previous = getDefaultEphemerisSource();
 		const auto restore = qScopeGuard([&] { setDefaultEphemerisSource(previous); });
 		setDefaultEphemerisSource(&ephemeris);
-		const auto orbit = readInitialOrbitForObservations(dir.filePath("object.psv"));
+		const auto orbit = orbital_core::readInitialOrbitForObservations(dir.filePath("object.psv").toStdWString());
 		QVERIFY(orbit);
 		const double tt = 57754.0 + 69.184 / Constants::SECONDS_PER_DAY;
 		const double tdb = orbital_core::time::toMjdTdb(tt, orbital_core::time::Scale::TT);
@@ -106,26 +177,29 @@ class TestOrbitEngine : public QObject {
 		file.write(
 		    R"({"epoch":{"value":2457754.5,"format":"JD","scale":"UTC"},"center":"Earth","frame":"ECLM J2000","position_unit":"AU","velocity_unit":"AU/day","position":[0.001,0.002,0.003],"velocity":[0.004,0.005,0.006]})");
 		file.close();
-		const auto ecliptic = readInitialOrbitForObservations(dir.filePath("object.psv"));
+		const auto ecliptic = orbital_core::readInitialOrbitForObservations(dir.filePath("object.psv").toStdWString());
 		QVERIFY(ecliptic);
 		QVERIFY((ecliptic->getR() - Vec3D(1.001, 2.002, 3.003)).magnitude() < 1e-12);
 		QVERIFY((ecliptic->getV() * Constants::GAUSS_K - Vec3D(0.014, 0.025, 0.036)).magnitude() < 1e-12);
 		QVERIFY(std::abs(ecliptic->epochMjd() - tdb) < 1e-10);
 		ephemeris.available = false;
-		QVERIFY_EXCEPTION_THROWN((void)readInitialOrbitForObservations(dir.filePath("object.psv")),
-		                         InitialOrbitEphemerisError);
+		QVERIFY_EXCEPTION_THROWN(
+		    (void)orbital_core::readInitialOrbitForObservations(dir.filePath("object.psv").toStdWString()),
+		    orbital_core::InitialOrbitEphemerisError);
 		ephemeris.available = true;
 		ephemeris.fail = true;
-		QVERIFY_EXCEPTION_THROWN((void)readInitialOrbitForObservations(dir.filePath("object.psv")),
-		                         InitialOrbitEphemerisError);
+		QVERIFY_EXCEPTION_THROWN(
+		    (void)orbital_core::readInitialOrbitForObservations(dir.filePath("object.psv").toStdWString()),
+		    orbital_core::InitialOrbitEphemerisError);
 		setDefaultEphemerisSource(nullptr);
-		QVERIFY_EXCEPTION_THROWN((void)readInitialOrbitForObservations(dir.filePath("object.psv")),
-		                         InitialOrbitEphemerisError);
+		QVERIFY_EXCEPTION_THROWN(
+		    (void)orbital_core::readInitialOrbitForObservations(dir.filePath("object.psv").toStdWString()),
+		    orbital_core::InitialOrbitEphemerisError);
 		QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
 		file.write(
 		    R"({"epoch":{"value":35000,"format":"MJD","scale":"UTC"},"center":"Earth","frame":"ECLM J2000","position_unit":"km","velocity_unit":"km/s","position":[1,2,3],"velocity":[1,2,3]})");
 		file.close();
-		QVERIFY(!readInitialOrbitForObservations(dir.filePath("object.psv")));
+		QVERIFY(!orbital_core::readInitialOrbitForObservations(dir.filePath("object.psv").toStdWString()));
 	}
 
 	void adjacentInitialStateIsOptionalAndReloaded()
@@ -134,24 +208,24 @@ class TestOrbitEngine : public QObject {
 		QVERIFY(dir.isValid());
 		const QString observations = dir.filePath("object.v1.psv");
 		const QString sidecar = dir.filePath("object.v1_init_state.json");
-		QVERIFY(!readInitialOrbitForObservations(observations));
+		QVERIFY(!orbital_core::readInitialOrbitForObservations(observations.toStdWString()));
 		QFile example(sidecar);
 		QVERIFY(example.open(QIODevice::WriteOnly));
 		example.write(
 		    R"({"epoch":{"value":2454710.89569572,"format":"JD","scale":"TT"},"center":"Sun","frame":"EQUM J2000","position_unit":"AU","velocity_unit":"AU/day","position":[19.862281161512,-2.970386735580,-1.623653843960],"velocity":[0.000396154933000,0.003119632771205,0.001330949998025]})");
 		example.close();
-		const auto orbit = readInitialOrbitForObservations(observations);
+		const auto orbit = orbital_core::readInitialOrbitForObservations(observations.toStdWString());
 		QVERIFY(orbit);
 		QVERIFY(std::abs(orbit->getR().x - 19.862281161512) < 1e-12);
-		QVERIFY(readInitialOrbitForObservations(dir.filePath("object.v1.xml")));
-		QVERIFY(!readInitialOrbitForObservations(dir.filePath("other.psv")));
+		QVERIFY(orbital_core::readInitialOrbitForObservations(dir.filePath("object.v1.xml").toStdWString()));
+		QVERIFY(!orbital_core::readInitialOrbitForObservations(dir.filePath("other.psv").toStdWString()));
 		QFile invalid(sidecar);
 		QVERIFY(invalid.open(QIODevice::WriteOnly | QIODevice::Truncate));
 		invalid.write("{invalid json");
 		invalid.close();
-		QVERIFY(!readInitialOrbitForObservations(observations));
+		QVERIFY(!orbital_core::readInitialOrbitForObservations(observations.toStdWString()));
 		QVERIFY(QFile::remove(sidecar));
-		QVERIFY(!readInitialOrbitForObservations(observations));
+		QVERIFY(!orbital_core::readInitialOrbitForObservations(observations.toStdWString()));
 	}
 
 	void unavailableEarthEphemerisIsReportedBeforeSolve()

@@ -62,7 +62,7 @@ BaseDialog {
         id: picker
         objectName: "observations-file-picker"
         title: qsTr("Choose observations file")
-        nameFilters: [qsTr("Observations (*.xml *.psv *.txt *.mpc *.obs *.rwo)"), qsTr("All files (*)")]
+        nameFilters: [qsTr("Observations (*.xml *.psv *.txt *.mpc *.obs)"), qsTr("All files (*)")]
         onAccepted: dialog.session.openInput(selectedFile)
     }
 }

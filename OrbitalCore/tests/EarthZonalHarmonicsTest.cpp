@@ -3,42 +3,27 @@
 #include "orbital_core/DE440Source.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/Constants.h"
-#include "orbital_core/forces/EarthJ2.h"
+#include "orbital_core/forces/EarthZonalHarmonics.h"
 #include "orbital_core/TimeScale.h"
 #include "earth_orientation/EarthOrientation.h"
 #include "earth_orientation/EarthPck.h"
 #include "earth_orientation/EarthRotation.h"
 #include <cmath>
-#include <filesystem>
 
-class EarthJ2Test : public ::testing::Test {
+class EarthZonalHarmonicsTest : public ::testing::Test {
    protected:
 	void SetUp() override
 	{
-		if (getExecutableDir().empty()) {
-			auto srcDir = std::filesystem::path(__FILE__).parent_path().parent_path();
-			std::filesystem::path candidates[] = {
-			    srcDir.parent_path() / "data",
-			    srcDir / "data",
-			    srcDir / "release",
-			    srcDir / "debug",
-			};
-			for (const auto& dir : candidates) {
-				if (std::filesystem::exists(dir / "linux_p1550p2650.440")) {
-					getExecutableDir() = dir;
-					break;
-				}
-			}
-		}
 		m_de440 = std::make_unique<DE440Source>();
 		if (m_de440->isAvailable())
 			setDefaultEphemerisSource(m_de440.get());
 	}
 
-	void TearDown() override { setDefaultEphemerisSource(nullptr); }
+	void TearDown() override { setDefaultEphemerisSource(previous); }
 
 	static constexpr double kApophis2029JD = 2462240.4;
 
+	IEphemerisSource* previous = getDefaultEphemerisSource();
 	std::unique_ptr<DE440Source> m_de440;
 	NBodyPropagator m_prop;
 };
@@ -52,7 +37,7 @@ TEST(NutationReferenceModel, DynamicalPoleMatchesRotsys2044)
 	EXPECT_NEAR(pole.z, 0.917464851172714591, 2e-12);
 }
 
-TEST_F(EarthJ2Test, RotatingPoleAndZonalForceMatchPotential)
+TEST_F(EarthZonalHarmonicsTest, RotatingPoleAndZonalForceMatchPotential)
 {
 	if (!m_de440->isAvailable())
 		GTEST_SKIP() << "DE440 data unavailable";
@@ -92,7 +77,7 @@ TEST_F(EarthJ2Test, RotatingPoleAndZonalForceMatchPotential)
 		};
 		Vec3D acceleration;
 		Eigen::Matrix3d dadr = Eigen::Matrix3d::Zero(), dadv = Eigen::Matrix3d::Zero();
-		orbital_core::forces::EarthJ2{}.evaluate(ctx, acceleration, dadr, dadv);
+		orbital_core::forces::EarthZonalHarmonics{}.evaluate(ctx, acceleration, dadr, dadv);
 		const Eigen::Vector3d actual(acceleration.x, acceleration.y, acceleration.z);
 		Eigen::Vector3d expected;
 		const double step = r.norm() * 1e-4;
@@ -111,7 +96,7 @@ TEST_F(EarthJ2Test, RotatingPoleAndZonalForceMatchPotential)
 	}
 }
 
-TEST_F(EarthJ2Test, BothCodePathsReturnGeocenter)
+TEST_F(EarthZonalHarmonicsTest, BothCodePathsReturnGeocenter)
 {
 	if (!m_de440->isAvailable())
 		GTEST_SKIP() << "DE440 kernel not present — skipping";
@@ -131,7 +116,7 @@ TEST_F(EarthJ2Test, BothCodePathsReturnGeocenter)
 	                       << " km — one path is returning EMB instead of geocenter";
 }
 
-TEST_F(EarthJ2Test, EarthBodyMaskControlsTerm)
+TEST_F(EarthZonalHarmonicsTest, EarthBodyMaskControlsTerm)
 {
 	if (!m_de440->isAvailable())
 		GTEST_SKIP() << "DE440 kernel not present - skipping";
@@ -152,16 +137,16 @@ TEST_F(EarthJ2Test, EarthBodyMaskControlsTerm)
 	Vec3D disabledAcceleration;
 	Eigen::Matrix3d dAdR = Eigen::Matrix3d::Zero();
 	Eigen::Matrix3d dAdV = Eigen::Matrix3d::Zero();
-	ocf::EarthJ2{}.evaluate(ctx, disabledAcceleration, dAdR, dAdV);
+	ocf::EarthZonalHarmonics{}.evaluate(ctx, disabledAcceleration, dAdR, dAdV);
 	EXPECT_DOUBLE_EQ(disabledAcceleration.magnitude(), 0.0);
 
 	ctx.bodyMask = static_cast<std::uint16_t>(1u << 2);
 	Vec3D enabledAcceleration;
-	ocf::EarthJ2{}.evaluate(ctx, enabledAcceleration, dAdR, dAdV);
+	ocf::EarthZonalHarmonics{}.evaluate(ctx, enabledAcceleration, dAdR, dAdV);
 	EXPECT_GT(enabledAcceleration.magnitude(), 0.0);
 }
 
-TEST_F(EarthJ2Test, ConfigurableZonalsAndFixedPole)
+TEST_F(EarthZonalHarmonicsTest, ConfigurableZonalsAndFixedPole)
 {
 	if (!m_de440->isAvailable())
 		GTEST_SKIP() << "DE440 kernel not present";
@@ -176,7 +161,7 @@ TEST_F(EarthJ2Test, ConfigurableZonalsAndFixedPole)
 	const auto evaluate = [](orbital_core::forces::ForceContext input) {
 		Vec3D a;
 		Eigen::Matrix3d dr = Eigen::Matrix3d::Zero(), dv = Eigen::Matrix3d::Zero();
-		orbital_core::forces::EarthJ2{}.evaluate(input, a, dr, dv);
+		orbital_core::forces::EarthZonalHarmonics{}.evaluate(input, a, dr, dv);
 		return std::pair{a, dr};
 	};
 	const auto full = evaluate(ctx);
@@ -194,7 +179,7 @@ TEST_F(EarthJ2Test, ConfigurableZonalsAndFixedPole)
 	EXPECT_TRUE(off.second.isZero(0.0));
 }
 
-TEST_F(EarthJ2Test, AllZonalConfigurationsMatchStateDifferences)
+TEST_F(EarthZonalHarmonicsTest, AllZonalConfigurationsMatchStateDifferences)
 {
 	if (!m_de440->isAvailable())
 		GTEST_SKIP() << "DE440 kernel not present";
@@ -214,7 +199,7 @@ TEST_F(EarthJ2Test, AllZonalConfigurationsMatchStateDifferences)
 			SCOPED_TRACE(::testing::Message() << "rotating=" << rotating << " mask=" << mask);
 			Vec3D a;
 			Eigen::Matrix3d dr = Eigen::Matrix3d::Zero(), dv = Eigen::Matrix3d::Zero(), numerical;
-			orbital_core::forces::EarthJ2{}.evaluate(ctx, a, dr, dv);
+			orbital_core::forces::EarthZonalHarmonics{}.evaluate(ctx, a, dr, dv);
 			if (mask != 0) {
 				ASSERT_GT(a.magnitude(), 0.0);
 				ASSERT_GT(dr.norm(), 0.0);
@@ -227,7 +212,7 @@ TEST_F(EarthJ2Test, AllZonalConfigurationsMatchStateDifferences)
 				*coordinate += offset;
 				Vec3D value;
 				Eigen::Matrix3d ignoredR = Eigen::Matrix3d::Identity(), ignoredV = Eigen::Matrix3d::Identity();
-				orbital_core::forces::EarthJ2{}.evaluate(perturbed, value, ignoredR, ignoredV);
+				orbital_core::forces::EarthZonalHarmonics{}.evaluate(perturbed, value, ignoredR, ignoredV);
 				EXPECT_TRUE(ignoredR.isIdentity(0.0));
 				EXPECT_TRUE(ignoredV.isIdentity(0.0));
 				return Eigen::Vector3d(value.x, value.y, value.z);
@@ -241,7 +226,7 @@ TEST_F(EarthJ2Test, AllZonalConfigurationsMatchStateDifferences)
 	}
 }
 
-TEST_F(EarthJ2Test, PartialMatchesFiniteDifference)
+TEST_F(EarthZonalHarmonicsTest, PartialMatchesFiniteDifference)
 {
 	if (!m_de440->isAvailable())
 		GTEST_SKIP() << "DE440 kernel not present — skipping";

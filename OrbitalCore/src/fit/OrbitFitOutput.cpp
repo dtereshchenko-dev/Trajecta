@@ -2,10 +2,13 @@
 #include "fit/FitCancellation.h"
 #include "fit/PostFitResidual.h"
 #include "orbital_core/CometaryCoordinates.h"
+#include "orbital_core/DE440Source.h"
 #include "orbital_core/Photometry.h"
+#include "orbital_core/SpkReader.h"
 #include "logger/Logger.h"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <limits>
 #include <numbers>
@@ -230,6 +233,21 @@ namespace orbital_core::fit {
 		result.cost = config_.populateResiduals ? result.residuals.rms() : reportRms(rawRes);
 		result.converged = result.orbit && summary.converged;
 		result.finalNonGrav = model_.propagator().nonGrav();
+		FitEphemerisProvenance ephemerides;
+		const auto fileName = [](const std::string& path) {
+			const auto name = std::filesystem::path(std::u8string(path.begin(), path.end())).filename().u8string();
+			return std::string(name.begin(), name.end());
+		};
+		if (const auto* planetary = getDefaultEphemerisSource(); planetary && planetary->isAvailable()) {
+			ephemerides.planetaryName = planetary->name();
+			if (const auto* de = dynamic_cast<const DE440Source*>(planetary))
+				ephemerides.planetaryFile = fileName(de->sourcePath());
+		}
+		if (const auto* asteroid = getDefaultAsteroidSource(); asteroid && asteroid->isAvailable()) {
+			ephemerides.asteroidFile = fileName(asteroid->sourcePath());
+			ephemerides.asteroidUsed = model_.usesNBody() && model_.propagator().useSb441();
+		}
+		result.ephemerides = std::move(ephemerides);
 		return result;
 	}
 

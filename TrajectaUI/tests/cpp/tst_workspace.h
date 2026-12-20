@@ -38,6 +38,7 @@
 #include <QtCharts/QScatterSeries>
 #include <QtCharts/QChart>
 #include <QtCharts/QLineSeries>
+#include <orbital_core/Exporter.h>
 #include "app/ApplicationSession.h"
 #include "features/solution/ResidualMarker.h"
 #include "geometry/OrbitGeometry.h"
@@ -630,8 +631,8 @@ class TestWorkspace : public QObject {
 			s.remove("dataSources/planetaryCleanup");
 		});
 		int progressCalls = 0;
-		auto source = PlanetaryDownload::createSource(
-		    [&](const PlanetaryDownload::VerificationProgress&) { ++progressCalls; });
+		auto source =
+		    PlanetaryDownload::createSource([&](const PlanetaryDownload::VerificationProgress&) { ++progressCalls; });
 		QVERIFY(source->isAvailable());
 		QCOMPARE(source->version(), 440);
 		QCOMPARE(progressCalls, 0);
@@ -1728,6 +1729,35 @@ class TestWorkspace : public QObject {
 		const auto config = strewn::atmosphericConvergenceGrid(archive.events[0].entries);
 		QVERIFY(std::abs(config.centerDeg[0] - 0.5 * 180 / Constants::PI) < 1);
 		QVERIFY(config.halfSizeKm[0] > 0);
+	}
+
+	void atmosphereArchiveReadsSolutionPhotometry()
+	{
+		for (const auto format : {orbital_core::OrbitFileFormat::Readable, orbital_core::OrbitFileFormat::Oef}) {
+			QTemporaryDir temp;
+			const auto path = temp.filePath("result.json");
+			atmosphere::saveJson(path, atmosphericArchiveFixture());
+			auto source = fixture();
+			Residual photometry{};
+			photometry.mag = 20.0;
+			photometry.magBand = 'V';
+			photometry.magSigma = 0.5;
+			photometry.helioDistAu = photometry.geoDistAu = 1.0;
+			source.fit.allResiduals.clear();
+			source.fit.residuals.clear();
+			source.fit.residuals.add(photometry);
+			orbital_core::ExportContext context;
+			context.objectName = "Fixture";
+			context.fitResult = &source.fit;
+			context.rootDirectory = std::filesystem::path(temp.filePath("work").toStdWString());
+			context.format = format;
+			(void)orbital_core::Exporter::save(
+			    context, {orbital_core::ExportProduct::StateVectors, orbital_core::ExportProduct::OrbitElements});
+			const auto archive = atmosphere::readArchive(path);
+			QVERIFY(archive.magnitude);
+			QCOMPARE(*archive.magnitude, 20.0);
+			atmosphere::verifyArchive(archive);
+		}
 	}
 
 	void atmosphereArchiveDoesNotFollowAnotherObject()
@@ -5558,10 +5588,12 @@ class TestWorkspace : public QObject {
 		QVERIFY(solution.initialStateSource().isEmpty());
 		result.initial.orbit = result.fit.orbit;
 		result.initial.method = "Supplied state";
+		result.initial.supplied = true;
 		QVERIFY(solution.publish(result, "file"));
 		QCOMPARE(solution.initialStateSource(), QStringLiteral("file"));
 		result.fit.cancelled = true;
 		result.initial.method = "Gauss";
+		result.initial.supplied = false;
 		QVERIFY(!solution.publish(result, "cancelled"));
 		QCOMPARE(solution.initialStateSource(), QStringLiteral("file"));
 		result.fit.cancelled = false;
@@ -5576,6 +5608,7 @@ class TestWorkspace : public QObject {
 		auto result = fixture();
 		result.initial.orbit = result.fit.orbit;
 		result.initial.method = "Supplied state";
+		result.initial.supplied = true;
 		QVERIFY(session.solution()->publish(result, "test"));
 		QQmlApplicationEngine engine;
 		engine.setImportPathList({QLibraryInfo::path(QLibraryInfo::QmlImportsPath)});
@@ -5604,6 +5637,7 @@ class TestWorkspace : public QObject {
 		QTRY_VERIFY(initialState->isVisible());
 		QCOMPARE(initialSource->property("text").toString(), QStringLiteral("File"));
 		result.initial.method = "Gauss";
+		result.initial.supplied = false;
 		QVERIFY(session.solution()->publish(result, "automatic"));
 		QTRY_COMPARE(initialSource->property("text").toString(), QStringLiteral("Automatic"));
 		QTRY_VERIFY(!rail->property("compact").toBool());
@@ -6626,8 +6660,15 @@ class TestWorkspace : public QObject {
 			QCOMPARE(session.solution()->earthMoidKm(),
 			         moids[orbital_core::hazard::Planet::Earth] * (Constants::AU_IN_METERS / 1000.0));
 			QVERIFY(QDir(session.solution()->directory()).exists());
-			QVERIFY(QFile::exists(session.solution()->directory() + "/orbit_cartesian_oef.txt"));
-			QVERIFY(QFile::exists(session.solution()->directory() + "/weighted_residuals_rwo.txt"));
+			const auto directory = QDir(session.solution()->directory());
+			if constexpr (orbital_core::activeOrbitFileFormat == orbital_core::OrbitFileFormat::Readable) {
+				QVERIFY(directory.exists("orbit_cartesian.txt"));
+				QVERIFY(directory.exists("residuals.txt"));
+				QVERIFY(directory.exists(QFileInfo(session.inputFile()).fileName()));
+			} else {
+				QVERIFY(directory.exists("orbit_cartesian_oef.txt"));
+				QVERIFY(directory.exists("weighted_residuals_rwo.txt"));
+			}
 			QVERIFY(QMetaObject::invokeMethod(calculation, "close"));
 			QTRY_VERIFY(dropArea->isEnabled());
 		} else {

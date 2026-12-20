@@ -91,7 +91,6 @@ class ORBITAL_CORE_API ObsNode {
 	std::string obsName;
 	std::optional<orbital_core::obs::RovingObserver> rovingObserver;
 	std::optional<Coordinates> submittedCoordinates;
-	std::optional<orbital_core::obs::ImportedObservationFit> importedFit;
 	std::optional<orbital_core::obs::RadarObservation> radar;
 	int utcMjdDay = 0;
 	orbital_core::obs::AstrometricConvention astrometricConvention{

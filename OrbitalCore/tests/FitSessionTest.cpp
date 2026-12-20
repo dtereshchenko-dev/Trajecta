@@ -510,6 +510,10 @@ TEST_F(FitSessionTest, OrdinaryFitPublishesAbsoluteMagnitudeOrbitSigma)
 	ASSERT_TRUE(fit.uncertainty.absoluteMagnitudeOrbitSigma);
 	EXPECT_GT(*fit.uncertainty.absoluteMagnitudeOrbitSigma, 0.0);
 	EXPECT_TRUE(std::isfinite(*fit.uncertainty.absoluteMagnitudeOrbitSigma));
+	ASSERT_TRUE(fit.ephemerides);
+	EXPECT_EQ(fit.ephemerides->planetaryName, m_de440->name());
+	EXPECT_FALSE(fit.ephemerides->asteroidUsed);
+	EXPECT_FALSE(fit.ephemerides->planetaryFile.empty());
 }
 
 TEST_F(FitSessionTest, AbsoluteMagnitudeOrbitSigmaIncludesNonGravParameter)
@@ -1681,6 +1685,9 @@ TEST_F(FitSessionTest, ShortArcRejectionDoesNotRequireTwentyObservations)
 	const auto fitted = oc::FitPipeline{config}.run({observations});
 	ASSERT_TRUE(fitted.fit.fitEpochOrbit);
 	EXPECT_TRUE(fitted.fit.converged);
+	ASSERT_TRUE(fitted.fit.ephemerides);
+	EXPECT_TRUE(fitted.fit.ephemerides->asteroidUsed);
+	EXPECT_FALSE(fitted.fit.ephemerides->asteroidFile.empty());
 	EXPECT_EQ(fitted.fit.selectionStatus, oc::FitSelectionStatus::Stable);
 	EXPECT_GT(fitted.fit.sigmaClipPassesRun, 0);
 	EXPECT_LT(fitted.fit.keptObsIndices.size(), blocked.fit.keptObsIndices.size());

@@ -76,7 +76,6 @@ set(CLIENT_SOURCES
     src/geometry/GridGeometry.h src/geometry/GridGeometry.cpp
     src/geometry/PolylineGeometry.h src/geometry/PolylineGeometry.cpp
     src/io/RecentFiles.h src/io/RecentFiles.cpp
-    src/io/InitialOrbitFile.h src/io/InitialOrbitFile.cpp
     src/util/FormatUtils.h src/util/CalculationTime.h
     src/util/PlanetPositionsProvider.h src/util/PlanetPositionsProvider.cpp
     src/models/DiagnosticsModel.h src/models/DiagnosticsModel.cpp
