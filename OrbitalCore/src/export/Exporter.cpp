@@ -335,13 +335,13 @@ namespace orbital_core {
 	}
 
 	static ExportReport saveReports(const ExportContext& context, const FitPipelineResult* result = nullptr,
-	                                std::stop_token cancel = {})
+	                                std::stop_token cancel = {}, const std::optional<OrbitView>& view = std::nullopt)
 	{
 		requireFit(context);
 		return saveBatch(resolveDirectory(context), [&](SolutionSnapshot& snapshot, ExportReport& report) {
 			constexpr std::array products{ExportProduct::OrbitElements, ExportProduct::StateVectors,
 			                              ExportProduct::Residuals};
-			ExportSession session(context, snapshot.staging, report);
+			ExportSession session(context, snapshot.staging, report, view ? view->heliocentric : nullptr);
 			writeProducts(session, products);
 			if (context.nominalEarthEntry || !context.nominalEarthEntryError.empty())
 				writeSummary(session);
@@ -352,17 +352,24 @@ namespace orbital_core {
 			}
 			if (result)
 				writeSolutionSnapshot(*result, snapshot, report);
+			if (context.format == OrbitFileFormat::Readable)
+				writePlanetocentricReport(session, snapshot, view ? &*view : nullptr);
 			if (cancel.stop_requested())
 				throw std::runtime_error("Cancelled");
 		});
 	}
 
 	ExportReport Exporter::saveSolution(const FitPipelineResult& result, std::stop_token cancel,
-	                                    const std::filesystem::path& rootDirectory)
+	                                    const std::filesystem::path& rootDirectory,
+	                                    const std::optional<OrbitView>& view)
 	{
 		auto context = ExportContext::fromFit(result);
 		context.rootDirectory = rootDirectory;
-		return saveReports(context, &result, cancel);
+		if (view && view->heliocentric && !view->heliocentric->matches(result.fit))
+			throw std::invalid_argument("Orbit view belongs to a different fit");
+		if (!view && context.format == OrbitFileFormat::Readable)
+			return saveReports(context, &result, cancel, makeOrbitView(result));
+		return saveReports(context, &result, cancel, view);
 	}
 
 	ExportReport Exporter::save(const ExportContext& context, std::span<const ExportProduct> products)

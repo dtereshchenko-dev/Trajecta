@@ -10,6 +10,7 @@ namespace orbital_core {
 
 	inline constexpr auto fitSummaryFile = "fit_summary.txt";
 	inline constexpr auto covarianceFile = "covariance.txt";
+	inline constexpr auto planetocentricFile = "orbit_planetocentric.txt";
 
 	struct OrbitFileNames {
 		const char* cartesian;

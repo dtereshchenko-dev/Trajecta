@@ -22,9 +22,16 @@ npm run preview
 
 The GitHub Pages publication workflow builds the documentation from the default
 branch and adds it under `/Trajecta/docs/` to the same deployment artifact as
-the Windows and Linux update repositories. It runs when a stable release is
-published or when the update publication workflow is dispatched manually for
-the latest stable release. If `wiki` is absent from the default branch, the
+the Windows and Linux update repositories. It runs on publication of a
+stable release, manual dispatch for the latest stable release, or a push to
+`master` that changes any of these paths:
+
+- `wiki/**`
+- `TrajectaUI/resources/icons/workspace/app-logo.svg`
+- `.github/workflows/publish-updates.yml`
+
+On a push, the workflow uses the latest stable release for the update
+repositories. If `wiki` is absent from the default branch, the
 workflow publishes only the update repositories; that deployment has no
 documentation site. Publishing documentation separately would replace the
 Pages deployment and remove the update repositories.

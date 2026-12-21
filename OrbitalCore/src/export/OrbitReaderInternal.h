@@ -1,6 +1,7 @@
 #pragma once
 
 #include "orbital_core/OrbitSolution.h"
+#include "orbital_core/OrbitProjections.h"
 #include "orbital_core/hazard/LovCoordinateSystem.h"
 #include <iosfwd>
 #include <string>
@@ -19,4 +20,6 @@ namespace orbital_core::orbit_reader {
 
 	OrbitSolution readOef(std::istream& stream);
 	OrbitSolution readReadable(std::istream& stream);
+	bool matchesReadableSolution(const std::filesystem::path& directory, const std::string& objectName,
+	                             const FitResult& fit, const OrbitProjections& projections);
 }  // namespace orbital_core::orbit_reader

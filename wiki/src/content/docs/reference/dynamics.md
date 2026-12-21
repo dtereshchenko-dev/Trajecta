@@ -188,17 +188,62 @@ data coverage and frame model matter when comparing topocentric results or
 close Earth encounters.
 See [Data sources](../../data-sources/) for the files and their status.
 
+## Orbit centre and binding
+
+[Center](../../orbit-determination/#choosing-the-orbit-centre) selects the
+origin for reporting the orbit. It does not change the integration frame
+or the fitted heliocentric state.
+For a relative state, Trajecta subtracts the centre's position and velocity
+from the object's at the same epoch. The axes remain fixed in the mean
+ecliptic and equinox of J2000 (`ECLM J2000`). The osculating elements use
+the selected body's gravitational parameter `GM` from the active DE ephemeris.
+
+Earth and the Moon have separate origins. For Mars, Jupiter, Saturn, Uranus,
+Neptune and Pluto, the origin is the **system barycentre**, not the centre
+of the planet's disc. This distinction matters for close satellites.
+
+### Automatic selection
+
+At the **output epoch**, **Auto** compares the Sun, the eight planets,
+the Moon and Pluto. For each eligible body it evaluates `GM / d^2.5`, where
+`d` is the object's distance from that origin, and selects the largest value.
+The target itself is excluded when identified. If the required ephemeris data
+or relative elements are unavailable, **Auto** keeps the heliocentric view.
+An explicit choice reports an error instead.
+
+This comparison uses neither velocity nor a search along the trajectory.
+For example, **Auto** can select Earth during a fast, unbound flyby or the
+Sun for an object that was temporarily bound to Earth on another date.
+
+### Binding status and Hill radius
+
+For a non-solar centre, let `v` be the relative inertial speed and `d` the
+distance from the origin. The two-body specific energy is
+`ε = v²/2 − GM/d`, displayed in km²/s². Its sign determines **Binding status**:
+
+| Status | Energy | Instantaneous two-body orbit |
+| --- | --- | --- |
+| Bound | `ε < 0` | Elliptic |
+| Parabolic | `ε = 0` | Parabolic |
+| Unbound | `ε > 0` | Hyperbolic |
+
+The approximate Hill radius is `R_H = D × (GM / (3 × GM_primary))^(1/3)`.
+Here `D` is the instantaneous separation of the centre from its primary:
+Earth for the Moon, the Sun otherwise. Both gravitational parameters come
+from the same ephemeris. **Distance / Hill radius** is `d / R_H`.
+Neither that ratio nor the energy at a single epoch establishes a lasting
+satellite orbit.
+
 ## Temporary capture in relative motion
 
 Relative motion accepts dates in UTC or TDB. Use TDB for dates before 1960,
 where the UTC conversion is unavailable. The timeline and capture dates use the
 scale selected when the trajectory was calculated.
 
-The relative-motion view finds intervals in the nominal trajectory where the
-two-body specific energy relative to the selected planet is negative and the
-planetocentric distance is less than three Hill radii. The energy uses the
-planet-relative inertial velocity; it can change during the encounter because
-the Sun and other bodies also perturb the trajectory. The trajectory uses
+Selecting **Calculate trajectory** in [Relative motion](../../guide/orbit-3d/#relative-motion)
+finds intervals where both `ε < 0` and `d / R_H < 3`. Crossing the Hill sphere
+itself (`d / R_H = 1`) is a separate event. The energy can change during an
+encounter because other bodies also perturb the trajectory. The path uses
 three colours: non-negative energy, negative energy inside three Hill radii,
 and negative energy outside that distance. The latter remains visible but is
 not included in the reported capture intervals.
@@ -209,9 +254,10 @@ the calculation; its displayed duration is then a lower bound. Net turns are
 the signed accumulated change in longitude divided by 360 degrees; angular
 travel sums the absolute changes instead. Opposite motion cancels in net turns
 but adds to angular travel, which can exceed one turn without a complete orbit.
-The rotating count uses the Sun–planet rotating orbital plane; the inertial count
-uses the fixed J2000 ecliptic plane. Both counts are unavailable when the
-projection is singular or adjacent samples are too widely separated in angle.
+The rotating count uses the Sun–planet orbital plane (Earth–Moon for the
+Moon); the inertial count uses the fixed J2000 ecliptic plane. Both counts
+are unavailable when the projection is singular or adjacent samples are too
+widely separated in angle.
 
 The displayed 3σ boundary-time uncertainties use the linearized fit covariance,
 including fitted non-gravitational parameters. They are unavailable for clipped

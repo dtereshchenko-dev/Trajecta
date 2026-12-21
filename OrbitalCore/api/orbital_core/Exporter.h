@@ -6,6 +6,7 @@
 #include "orbital_core/ObsNode.h"
 #include "orbital_core/OrbitalCoreExport.h"
 #include "orbital_core/OrbitFileFormat.h"
+#include "orbital_core/OrbitCenter.h"
 
 #include <filesystem>
 #include <initializer_list>
@@ -48,7 +49,12 @@ namespace orbital_core {
 	   public:
 		// Publish the reports, original inputs and effective settings as one batch.
 		[[nodiscard]] static ExportReport saveSolution(const FitPipelineResult& result, std::stop_token cancel = {},
-		                                               const std::filesystem::path& rootDirectory = {});
+		                                               const std::filesystem::path& rootDirectory = {},
+		                                               const std::optional<OrbitView>& view = std::nullopt);
+
+		// Replacing the displayed center does not rewrite the fit or the inputs.
+		static void updateOrbitView(const FitPipelineResult& result, const std::filesystem::path& directory,
+		                            const OrbitView& view);
 
 		// Report-only exports, including archives without the original observations.
 		[[nodiscard]] static ExportReport save(const ExportContext& context,

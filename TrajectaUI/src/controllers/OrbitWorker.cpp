@@ -99,8 +99,9 @@ void OrbitWorker::process(const OrbitFitJob& job, std::stop_token cancel)
 			throw std::runtime_error("Cancelled");
 		if (!result.fit.orbit)
 			throw std::runtime_error("The calculation returned no solution");
+		m_view = orbital_core::makeOrbitView(result, job.center);
 		if (result.fit.converged) {
-			const auto exportReport = orbital_core::Exporter::saveSolution(result, cancel);
+			const auto exportReport = orbital_core::Exporter::saveSolution(result, cancel, {}, m_view);
 			LOG_INFO << "Fit export written to " << exportReport.directory.string();
 			m_solutionDirectory = exportReport.directory;
 		}

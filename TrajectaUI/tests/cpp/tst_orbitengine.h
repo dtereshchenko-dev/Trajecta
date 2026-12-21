@@ -67,6 +67,7 @@ class TestOrbitEngine : public QObject {
 			result.effectiveConfig.gaiaPhotocenterRadiusKm = observations.gaiaPhotocenterRadiusKm;
 			result.fit.orbit =
 			    make_orbit_from_states_vectors(StateVectors({1.2, 0.1, 0.03}, {0.1, 0.9, 0.1}), 2460000.5);
+			result.fit.fitEpochOrbit = result.fit.orbit;
 			result.fit.uncertainty.fitParameterCovariance = oc::FitParameterCovariance::Identity(6, 6) * 1e-8;
 			for (const auto& observation : observations.all)
 				result.fit.residuals.add(Residual{.jd = observation.JD, .astrometricWeight = ResidualWeight{}});

@@ -409,7 +409,7 @@ TEST_F(FitSessionTest, OpticalFitJacobianAndCovarianceMatchIndependentResidualPe
 			EXPECT_LT((weighted.col(column) - finite.col(column)).norm() / finite.col(column).norm(), 2e-7);
 		}
 		problem.saveLinearizationFor(params);
-		oc::fit::OrbitFitUncertainty uncertainty(model, problem, orbit->getEpoch());
+		oc::fit::OrbitFitUncertainty uncertainty(model, problem);
 		const auto covariance = uncertainty.computeFitCovariance(params, analytic.residuals);
 		Eigen::VectorXd scale(finite.cols());
 		for (int i = 0; i < finite.cols(); ++i)
@@ -1048,20 +1048,18 @@ TEST_F(FitSessionTest, OutputEpochBelongsToRequestAndRetainsFitStateAndCovarianc
 		ASSERT_TRUE(reference.orbit);
 		ASSERT_TRUE(reference.fitEpochOrbit);
 		ASSERT_TRUE(reference.uncertainty.hasStateCovariance());
-		ASSERT_TRUE(reference.uncertainty.outputStateCovariance);
-		EXPECT_TRUE(reference.uncertainty.outputStateCovariance->isApprox(
-		    reference.uncertainty.cartesianStateCovariance, 1e-12));
+		EXPECT_TRUE(reference.estimate(oc::SolutionEpoch::Output)
+		                .covariance.isApprox(reference.uncertainty.fitParameterCovariance, 0.0));
 		EXPECT_DOUBLE_EQ(reference.orbit->getEpoch(), reference.fitEpochOrbit->getEpoch());
 
 		request.outputEpochJdTdb = reference.fitEpochOrbit->getEpoch() + 5.0;
 		const auto transported = session.optimize(request);
 		ASSERT_TRUE(transported.orbit);
 		ASSERT_TRUE(transported.fitEpochOrbit);
-		ASSERT_TRUE(transported.uncertainty.outputStateCovariance);
-		EXPECT_DOUBLE_EQ(transported.uncertainty.outputStateCovarianceEpochJdTdb, transported.orbit->getEpoch());
-		EXPECT_TRUE(transported.uncertainty.outputStateCovariance->allFinite());
-		EXPECT_TRUE(transported.uncertainty.outputStateCovariance->isApprox(
-		    transported.uncertainty.outputStateCovariance->transpose(), 1e-12));
+		const auto output = transported.estimate(oc::SolutionEpoch::Output);
+		ASSERT_EQ(output.covariance.rows(), 6);
+		EXPECT_TRUE(output.covariance.isApprox(output.covariance.transpose(), 1e-12));
+		EXPECT_FALSE(output.covariance.isApprox(reference.uncertainty.fitParameterCovariance, 1e-6));
 		EXPECT_DOUBLE_EQ(transported.orbit->getEpoch(), *request.outputEpochJdTdb);
 		EXPECT_NE(transported.orbit->getR().x, transported.fitEpochOrbit->getR().x);
 
@@ -1730,6 +1728,11 @@ TEST_F(FitSessionTest, SunOnlyNonGravRetainsNumericalBootstrap)
 	EXPECT_EQ(transports, 1);
 	EXPECT_TRUE(result.finalNonGrav.enabled());
 	EXPECT_TRUE(result.uncertainty.hasStateCovariance());
+	const auto fit = result.estimate(oc::SolutionEpoch::Fit);
+	const auto output = result.estimate(oc::SolutionEpoch::Output);
+	ASSERT_EQ(fit.covariance.rows(), 7);
+	ASSERT_EQ(output.covariance.rows(), 7);
+	EXPECT_DOUBLE_EQ(output.covariance(6, 6), fit.covariance(6, 6));
 }
 
 TEST_F(FitSessionTest, OutputFinalizationReusesAcceptedLinearization)

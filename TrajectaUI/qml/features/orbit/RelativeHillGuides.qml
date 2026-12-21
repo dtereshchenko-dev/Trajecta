@@ -33,15 +33,15 @@ Node {
             materials: PrincipledMaterial { lighting: PrincipledMaterial.NoLighting; baseColor: AppTheme.muted }
         }
     }
-    OrbitBody { objectName: "relative-l1"; visible: guides.showHill && guides.model.relativeAvailable; position: guides.model.relativeSunDirection.times(guides.model.relativeHillRadius); radius: guides.camera.z * 0.0015; color: AppTheme.amber }
-    OrbitBody { objectName: "relative-l2"; visible: guides.showHill && guides.model.relativeAvailable; position: guides.model.relativeSunDirection.times(-guides.model.relativeHillRadius); radius: guides.camera.z * 0.0015; color: AppTheme.amber }
+    OrbitBody { objectName: "relative-l1"; visible: guides.showHill && guides.model.relativeAvailable; position: guides.model.relativePrimaryDirection.times(guides.model.relativeHillRadius); radius: guides.camera.z * 0.0015; color: AppTheme.amber }
+    OrbitBody { objectName: "relative-l2"; visible: guides.showHill && guides.model.relativeAvailable; position: guides.model.relativePrimaryDirection.times(-guides.model.relativeHillRadius); radius: guides.camera.z * 0.0015; color: AppTheme.amber }
     Model {
         visible: guides.showHill && guides.model.relativeAvailable
         geometry: PolylineGeometry {
             objectName: "relative-lagrange-guides"
             independentSegments: true
             points: {
-                const direction = guides.model.relativeSunDirection
+                const direction = guides.model.relativePrimaryDirection
                 const radius = guides.model.relativeHillRadius
                 if (radius <= 0) return []
                 const points = []
@@ -64,7 +64,7 @@ Node {
             independentSegments: true
             points: {
                 const radius = guides.model.relativeHillRadius
-                const direction = guides.model.relativeSunDirection.normalized()
+                const direction = guides.model.relativePrimaryDirection.normalized()
                 if (radius <= 0 || direction.length() === 0) return []
                 const horizontal = Math.sqrt(direction.x * direction.x + direction.y * direction.y)
                 const u = horizontal > 1e-6

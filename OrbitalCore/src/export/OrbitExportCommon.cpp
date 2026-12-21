@@ -4,7 +4,6 @@
 #include "orbital_core/StateVectors.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/hazard/Moid.h"
-#include "hazard/LovCoordinateChart.h"
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <charconv>
@@ -133,42 +132,42 @@ namespace orbital_core::export_detail {
 		return out;
 	}
 
-	[[nodiscard]] FitParameterCovariance physicalCovarianceForExport(const FitResult& fit)
+	const OrbitProjections& ExportSession::projections()
 	{
-		if (usableCovariance(fit.uncertainty.fitParameterCovariance))
-			return fit.uncertainty.fitParameterCovariance;
-
-		if (fit.finalNonGrav.numFitParams() != 0)
-			throw std::invalid_argument("Cannot export non-grav without full parameter covariance");
-
-		FitParameterCovariance cov(6, 6);
-		cov = fit.uncertainty.cartesianStateCovariance;
-		return cov;
+		if (!projections_)
+			projections_ = std::make_shared<const OrbitProjections>(projectOrbit(*context.fitResult));
+		return *projections_;
 	}
 
-	void scaleAngleCoordinatesToDegrees(Eigen::VectorXd& value, Eigen::MatrixXd* cov, int firstAngle, int lastAngle)
+	const OrbitProjection& ExportSession::cartesian()
 	{
-		for (int i = firstAngle; i <= lastAngle && i < value.size(); ++i)
-			value(i) = Convertors::radiansToDegrees(value(i));
-
-		if (!cov)
-			return;
-
-		for (int i = firstAngle; i <= lastAngle && i < cov->rows(); ++i)
-			cov->row(i) *= Constants::RAD_TO_DEG;
-		for (int i = firstAngle; i <= lastAngle && i < cov->cols(); ++i)
-			cov->col(i) *= Constants::RAD_TO_DEG;
+		const auto& fit = *context.fitResult;
+		const auto& state = projections().cartesian;
+		if (!state.available())
+			throw std::runtime_error("Cannot export a solution without the fit orbit");
+		const bool requiresCovariance = context.format == OrbitFileFormat::Oef && fit.finalNonGrav.numFitParams();
+		if (!state.hasCovariance() && (requiresCovariance || fit.uncertainty.fitParameterCovariance.size()))
+			throw std::invalid_argument("Missing or incompatible fit parameter covariance");
+		return state;
 	}
 
-	[[nodiscard]] std::optional<Eigen::MatrixXd> equinoctialCovarianceRadians(const Orbit& orbit,
-	                                                                          const FitParameterCovariance& physicalCov,
-	                                                                          const NonGravModel& ng)
+	const OrbitProjection& ExportSession::classical()
 	{
-		auto chart = hazard::makeEquinoctialLovChart(orbit, physicalCov, ng);
-		if (!chart.valid)
-			return std::nullopt;
+		const auto& elements = projections().classical;
+		if (!elements.available())
+			throw std::runtime_error("Cannot export classical elements for this orbit");
+		if (context.format == OrbitFileFormat::Oef && !projections().cometary && !elements.hasCovariance() &&
+		    projections().output.covariance.size())
+			throw std::invalid_argument("Singular KEP covariance chart");
+		return elements;
+	}
 
-		return chart.coordinateCovariance;
+	const OrbitProjection& ExportSession::equinoctial()
+	{
+		const auto& elements = projections().equinoctial;
+		if (!elements.available())
+			throw std::runtime_error("Cannot export equinoctial elements for this orbit");
+		return elements;
 	}
 
 	std::optional<Eigen::MatrixXd> inverseCovariance(const Eigen::MatrixXd& cov, OrbitFileFormat format)

@@ -176,6 +176,19 @@ function number(value, digits) {
     return Number.isFinite(value) ? value.toFixed(digits === undefined ? 6 : digits) : "—"
 }
 
+function relativeDynamicsRows(state) {
+    if (!state || !Number.isFinite(state.energy)) return []
+    function compact(value) {
+        return value !== 0 && Math.abs(value) < 0.0001 ? value.toExponential(3) : number(value, 4)
+    }
+    return [
+        [qsTr("Two-body energy"), compact(state.energy) + " km\u00b2/s\u00b2"],
+        [qsTr("Binding status"), state.bindingStatus],
+        [qsTr("Hill radius"), groupedNumber(state.hillRadiusKm, 0) + " km"],
+        [qsTr("Distance / Hill radius"), compact(state.hillRatio)]
+    ]
+}
+
 function sigma(value) {
     return Number.isFinite(value) && value > 0 ? value.toExponential(3) : "—"
 }

@@ -17,7 +17,8 @@ OrbitEngine::OrbitEngine(FitSettingsAggregator& settings, QObject* parent)
 	connect(&m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
 	connect(m_worker, &OrbitWorker::optimizationFinished, this, [this] {
 		m_fitRunning = false;
-		emit solutionReady(m_worker->result(), QString::fromStdWString(m_worker->solutionDirectory().wstring()));
+		emit solutionReady(m_worker->result(), QString::fromStdWString(m_worker->solutionDirectory().wstring()),
+		                   m_worker->orbitView());
 	});
 	connect(m_worker, &OrbitWorker::errorOccurred, this, [this](const QString& message) {
 		m_fitRunning = false;
@@ -185,7 +186,7 @@ void OrbitEngine::submit(OrbitFitInput input)
 	m_settings.save();
 	m_fitRunning = true;
 	m_fitCancel = std::stop_source{};
-	OrbitFitJob job{currentSettings(), std::move(input), m_initialOrbit};
+	OrbitFitJob job{currentSettings(), std::move(input), m_initialOrbit, m_center};
 	QMetaObject::invokeMethod(
 	    m_worker,
 	    [worker = m_worker, job = std::move(job), cancel = m_fitCancel.get_token()] { worker->process(job, cancel); },

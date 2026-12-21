@@ -2,7 +2,7 @@
 #include "orbital_core/OrbitFileFormat.h"
 #include "orbital_core/TimeScale.h"
 #include "hazard/LovCoordinateChart.h"
-#include "OefCoordinates.h"
+#include "uncertainty/ElementJacobian.h"
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <cmath>
@@ -86,7 +86,7 @@ namespace orbital_core::orbit_reader {
 		const auto physical = hazard::physicalParametersFromChart(chart, values);
 		const std::optional<Eigen::MatrixXd> jacobian =
 		    system == hazard::LovCoordinateSystem::Keplerian
-		        ? std::optional<Eigen::MatrixXd>{oef::keplerianToPhysicalJacobian(values)}
+		        ? std::optional<Eigen::MatrixXd>{uncertainty::keplerianToPhysicalJacobian(values)}
 		        : hazard::physicalJacobianFromChart(chart, values);
 		if (!physical || !jacobian)
 			throw std::invalid_argument("Invalid elements or singular coordinate conversion");

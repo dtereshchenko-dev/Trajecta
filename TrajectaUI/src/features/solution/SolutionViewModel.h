@@ -5,6 +5,7 @@
 #include <QVariantMap>
 #include <optional>
 #include <orbital_core/Photometry.h>
+#include <orbital_core/OrbitCenter.h>
 #include <orbital_core/hazard/Moid.h>
 #include <orbital_core/hazard/PhaClassifier.h>
 #include "features/observations/ObservationTableModel.h"
@@ -42,6 +43,7 @@ class SolutionViewModel : public QObject {
 	Q_PROPERTY(bool hasSigmas READ hasSigmas NOTIFY changed)
 	Q_PROPERTY(double orbitQualityU READ orbitQualityU NOTIFY changed)
 	Q_PROPERTY(QString epochMjd READ epochMjd NOTIFY changed)
+	Q_PROPERTY(QString fitEpochMjd READ fitEpochMjd NOTIFY changed)
 	Q_PROPERTY(QString fitEpochUtc READ fitEpochUtc NOTIFY changed)
 	Q_PROPERTY(QString calculationStartUtc READ calculationStartUtc NOTIFY changed)
 	Q_PROPERTY(QString arcRange READ arcRange NOTIFY changed)
@@ -71,7 +73,12 @@ class SolutionViewModel : public QObject {
 	Q_PROPERTY(QVariantList planetMoids READ planetMoids NOTIFY changed)
 	Q_PROPERTY(QVariantMap nominalEarthEntry READ nominalEarthEntry NOTIFY changed)
 	Q_PROPERTY(QString nominalEarthEntryError READ nominalEarthEntryError NOTIFY changed)
-	Q_PROPERTY(QVariantList equinoctialElements READ equinoctialElements NOTIFY changed)
+	Q_PROPERTY(QStringList orbitCenters READ orbitCenters CONSTANT)
+	Q_PROPERTY(int centerIndex READ centerIndex NOTIFY centerChanged)
+	Q_PROPERTY(QString centerName READ centerName NOTIFY centerChanged)
+	Q_PROPERTY(QStringList orbitLabels READ orbitLabels NOTIFY centerChanged)
+	Q_PROPERTY(QVariantMap relativeOrbit READ relativeOrbit NOTIFY centerChanged)
+	Q_PROPERTY(QVariantList equinoctialElements READ equinoctialElements NOTIFY centerChanged)
 	Q_PROPERTY(bool nonGravEnabled READ nonGravEnabled NOTIFY changed)
 	Q_PROPERTY(QString nonGravModel READ nonGravModel NOTIFY changed)
 	Q_PROPERTY(QVariantList nonGravParameters READ nonGravParameters NOTIFY changed)
@@ -79,7 +86,20 @@ class SolutionViewModel : public QObject {
    public:
 	explicit SolutionViewModel(QObject* parent = nullptr);
 	bool publish(const orbital_core::FitPipelineResult& result, const QString& directory,
-	             const orbital_core::hazard::PlanetMoidTable& moids = {});
+	             const orbital_core::hazard::PlanetMoidTable& moids = {},
+	             const std::optional<orbital_core::OrbitView>& view = std::nullopt);
+
+	QStringList orbitCenters() const;
+	int centerIndex() const;
+	QString centerName() const;
+	QStringList orbitLabels() const;
+
+	orbital_core::OrbitCenter center() const { return m_view.requested; }
+
+	QVariantMap relativeOrbit() const { return m_relativeOrbit; }
+
+	Q_INVOKABLE void selectCenter(int index);
+	Q_INVOKABLE void openRelativeMotion();
 
 	OrbitModel* orbit() { return &m_orbit; }
 
@@ -120,6 +140,7 @@ class SolutionViewModel : public QObject {
 	bool hasSigmas() const;
 	double orbitQualityU() const;
 	QString epochMjd() const;
+	QString fitEpochMjd() const;
 	QString fitEpochUtc() const;
 	QString calculationStartUtc() const;
 	QString arcRange() const;
@@ -167,8 +188,14 @@ class SolutionViewModel : public QObject {
 
    signals:
 	void changed();
+	void centerChanged();
+	void relativeMotionRequested();
+	void centerError(const QString& message);
 
    private:
+	void refreshView();
+	orbital_core::OrbitView m_view;
+	QVariantMap m_relativeOrbit;
 	orbital_core::hazard::PhaStatus phaClassification() const;
 	OrbitModel m_orbit;
 	OrbitSceneModel m_scene;

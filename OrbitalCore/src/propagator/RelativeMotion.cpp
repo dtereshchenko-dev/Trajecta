@@ -1,17 +1,21 @@
 #include "orbital_core/RelativeMotion.h"
 
 #include "NBodyPropagator.h"
+#include "RelativeGeometry.h"
 #include "RelativeMotionInternal.h"
 #include "TwoBodyPropagation.h"
 #include "orbital_core/Constants.h"
 #include "orbital_core/Types.h"
-#include "orbital_core/perturbations/PlanetaryPerturbations.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 namespace orbital_core {
+	namespace {
+		bool finite(const Vec3D& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+	}  // namespace
+
 	NBodyPropagator detail::relativeMotionPropagator(const NBodySettings& forces, IEphemerisSource& source)
 	{
 		NBodyPropagator propagator;
@@ -24,24 +28,39 @@ namespace orbital_core {
 		return propagator.forEncounterMonitoring(source);
 	}
 
-	namespace {
-		double planetMu(EphemerisPlanet planet)
-		{
-			for (const auto& body : forces::detail::kPerturbers) {
-				if (body.planet == planet && planet != EphemerisPlanet::Moon && planet != EphemerisPlanet::Pluto)
-					return body.gm;
-			}
-			throw std::invalid_argument("Relative motion requires a planet from Mercury through Neptune");
-		}
+	detail::RelativeGeometry::RelativeGeometry(const DE440Source& de, EphemerisPlanet body)
+	    : gm(de.gravitationalParameter(body))
+	{
+		if (body == EphemerisPlanet::Sun)
+			throw std::invalid_argument("Relative motion requires a non-solar center");
+		const double primaryGm =
+		    de.gravitationalParameter(body == EphemerisPlanet::Moon ? EphemerisPlanet::Earth : EphemerisPlanet::Sun);
+		if (!(gm > 0 && primaryGm > 0) || !std::isfinite(gm) || !std::isfinite(primaryGm))
+			throw EphemerisError("Missing gravitational parameter in the planetary ephemeris");
+		hillFactor = std::cbrt(gm / (3 * primaryGm));
+	}
 
-		bool finite(const Vec3D& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-	}  // namespace
+	RelativeState detail::RelativeGeometry::state(const Vec3D& r, const Vec3D& v, const Vec3D& centerR,
+	                                              const Vec3D& centerV, const Vec3D& primaryToCenter) const
+	{
+		RelativeState out;
+		out.positionAu = r - centerR;
+		out.velocityAuPerDay = v - centerV;
+		out.distanceAu = out.positionAu.magnitude();
+		out.hillRadiusAu = primaryToCenter.magnitude() * hillFactor;
+		if (!(out.distanceAu > 0 && out.hillRadiusAu > 0) || !std::isfinite(out.distanceAu) ||
+		    !std::isfinite(out.hillRadiusAu))
+			throw std::domain_error("Invalid center or relative distance");
+		out.specificEnergyAu2PerDay2 = out.velocityAuPerDay.dot(out.velocityAuPerDay) / 2 - gm / out.distanceAu;
+		if (!std::isfinite(out.specificEnergyAu2PerDay2))
+			throw std::domain_error("Invalid two-body energy");
+		return out;
+	}
 
 	std::vector<RelativeMotionSample> computeRelativeMotion(const RelativeMotionRequest& request,
 	                                                        const FitRunControl& control)
 	{
 		const auto& solution = request.solution;
-		const double mu = planetMu(request.planet);
 		if (!finite(solution.position) || !finite(solution.velocity) || !std::isfinite(solution.epochMjdTdb) ||
 		    request.epochsMjdTdb.size() < 2)
 			throw std::invalid_argument("Invalid relative motion state or number of epochs");
@@ -50,9 +69,10 @@ namespace orbital_core {
 			    (i && request.epochsMjdTdb[i] <= request.epochsMjdTdb[i - 1]))
 				throw std::invalid_argument("Relative motion epochs must be finite and strictly increasing");
 		}
-		auto* source = getDefaultEphemerisSource();
+		auto* source = dynamic_cast<DE440Source*>(getDefaultEphemerisSource());
 		if (!source || !source->isAvailable())
-			throw std::runtime_error("Planetary ephemeris is unavailable");
+			throw EphemerisError("Relative motion requires a DE planetary ephemeris");
+		const detail::RelativeGeometry geometry(*source, request.planet);
 		if (control.cancel.stop_requested())
 			return {};
 
@@ -84,29 +104,26 @@ namespace orbital_core {
 				return {};
 			const double epoch = request.epochsMjdTdb[i];
 			const auto planet = source->queryMjd(request.planet, epoch);
-			const double radius = planet.R.magnitude();
-			const Vec3D x = planet.R.normalized();
-			const Vec3D z = planet.R.cross(planet.V).normalized();
+			const auto primary = request.planet == EphemerisPlanet::Moon
+			                         ? source->queryMjd(EphemerisPlanet::Earth, epoch)
+			                         : EphemerisRecord{};
+			const auto axis = planet.R - primary.R;
+			const Vec3D x = axis.normalized();
+			const Vec3D z = axis.cross(planet.V - primary.V).normalized();
 			const Vec3D y = z.cross(x).normalized();
-			if (!finite(planet.R) || !finite(planet.V) || radius <= 0 || z.isNull() || y.isNull() ||
-			    !finite(states[i].R) || !finite(states[i].V))
+			if (planet.R.isNull() || z.isNull() || y.isNull())
 				throw std::runtime_error("Invalid planet or object state in relative motion");
 			const auto rotate = [&](const Vec3D& v) { return Vec3D(v.dot(x), v.dot(y), v.dot(z)); };
 			RelativeMotionSample sample;
+			static_cast<RelativeState&>(sample) = geometry.state(states[i].R, states[i].V, planet.R, planet.V, axis);
 			sample.mjdTdb = epoch;
-			sample.positionAu = states[i].R - planet.R;
-			sample.velocityAuPerDay = states[i].V - planet.V;
 			sample.rotatingPositionAu = rotate(sample.positionAu);
-			sample.sunDirection = x * -1;
-			sample.distanceAu = sample.positionAu.magnitude();
-			if (!(sample.distanceAu > 0))
-				throw std::runtime_error("Relative position is zero");
-			sample.hillRadiusAu = radius * std::cbrt(mu / (3.0 * Constants::GM_SUN));
-			sample.specificEnergyAu2PerDay2 =
-			    sample.velocityAuPerDay.dot(sample.velocityAuPerDay) / 2 - mu / sample.distanceAu;
+			sample.primaryDirection = x * -1;
+			sample.sunDirection =
+			    request.planet == EphemerisPlanet::Moon ? planet.R.normalized() * -1 : sample.primaryDirection;
 			if (request.planet == EphemerisPlanet::Earth) {
 				const auto moon = source->queryMjd(EphemerisPlanet::Moon, epoch);
-				if (!finite(moon.R) || moon.R.isNull())
+				if (!std::isfinite(moon.R.magnitude()) || moon.R.isNull())
 					throw std::runtime_error("Lunar ephemeris unavailable");
 				sample.moonPositionAu = moon.R - planet.R;
 				sample.rotatingMoonPositionAu = rotate(sample.moonPositionAu);

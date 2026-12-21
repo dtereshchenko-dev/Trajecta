@@ -12,10 +12,11 @@ consumes these files; regenerate only through an independently built reference.
 2. heliocentric ECLM J2000 position AU and velocity AU/day at reception;
 3. receiver and transmitter body-fixed Cartesian positions AU.
 
-The five reception epochs are the actual radar epochs in
-`data/examples/NEO/apophis.txt`. Each is tested with TX=RX=251 and with
-TX=253 / RX=251, at 2380 MHz. The reception states are propagated from the
-gravity-only Apophis fit, then supplied identically to both predictors.
+The five reception epochs come from the Apophis observations used for the
+original reference run. Use the epochs and states in [radar_cases.dat](radar_cases.dat)
+to reproduce the comparison. Each epoch is tested with TX=RX=251 and with
+TX=253 / RX=251, at 2380 MHz. Both predictors received the same reception
+states propagated from the gravity-only Apophis fit.
 
 `radar_expected.dat` has one row per case: one-based index, round-trip
 delay seconds, Doppler Hz, followed by the native receiver ground position AU

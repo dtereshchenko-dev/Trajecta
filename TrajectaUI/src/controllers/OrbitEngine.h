@@ -27,12 +27,15 @@ class OrbitEngine : public QObject {
 
 	void setInitialOrbit(Orbit_p initialOrbit) { m_initialOrbit = std::move(initialOrbit); }
 
+	void setOrbitCenter(orbital_core::OrbitCenter center) { m_center = center; }
+
 	OptimizationSettings currentSettings() const;
 
    signals:
 	void errorMessageChanged();
 	void progressStatusChanged();
-	void solutionReady(const orbital_core::FitPipelineResult& result, const QString& directory);
+	void solutionReady(const orbital_core::FitPipelineResult& result, const QString& directory,
+	                   const orbital_core::OrbitView& view);
 	void observationsReady(std::shared_ptr<orbital_core::ObservationSet> observations);
 
    private:
@@ -46,4 +49,5 @@ class OrbitEngine : public QObject {
 	QString m_progressStatus;
 	FitSettingsAggregator& m_settings;
 	Orbit_p m_initialOrbit;
+	orbital_core::OrbitCenter m_center;
 };

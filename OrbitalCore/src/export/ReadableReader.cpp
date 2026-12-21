@@ -3,6 +3,7 @@
 #include "orbital_core/Constants.h"
 #include "orbital_core/TimeScale.h"
 #include <algorithm>
+#include <fstream>
 #include <stdexcept>
 
 namespace orbital_core::orbit_reader {
@@ -118,9 +119,16 @@ namespace orbital_core::orbit_reader {
 		}
 	}  // namespace
 
-	OrbitSolution readReadable(std::istream& stream)
+	struct ReadableParameters {
+		std::string objectName, type;
+		double mjd;
+		NonGravModel nonGrav;
+		std::vector<std::string> names;
+		Eigen::VectorXd values;
+	};
+
+	static ReadableParameters readParameters(const Rows& rows)
 	{
-		const auto rows = readRows(stream);
 		if (required(rows, "Format:", 2)[1] != readableOrbitFormatVersion)
 			throw std::invalid_argument("Unsupported readable orbit format version");
 		if (rows.size() < 2)
@@ -128,8 +136,8 @@ namespace orbital_core::orbit_reader {
 		const auto& title = rows[1];
 		if (title.size() < 4 || title[title.size() - 3] != "-" || title.back() != "orbit")
 			throw std::invalid_argument("Invalid readable orbit title");
-		const auto type = title[title.size() - 2];
-		OrbitSolution result;
+		ReadableParameters result;
+		result.type = title[title.size() - 2];
 		for (std::size_t i = 0; i + 3 < title.size(); ++i) {
 			if (!result.objectName.empty())
 				result.objectName += ' ';
@@ -138,42 +146,100 @@ namespace orbital_core::orbit_reader {
 		const auto& epoch = required(rows, "Epoch:");
 		if (epoch.size() != 4 || epoch[1] != "MJD" || epoch[3] != "TDB")
 			throw std::invalid_argument("Expected readable epoch in MJD TDB");
-		const double mjd = number(epoch[2]);
-		if (!(time::jdFromMjd(mjd) > 0))
+		result.mjd = number(epoch[2]);
+		if (!(time::jdFromMjd(result.mjd) > 0))
 			throw std::invalid_argument("Invalid solution epoch");
 		const auto& center = required(rows, "Center:");
 		if (center != std::vector<std::string>{"Center:", "Sun;", "frame:", "ECLM", "J2000"})
 			throw std::invalid_argument("Unsupported readable center or frame");
 		result.nonGrav = readNonGrav(rows);
-		const auto layout = readable::layout(type, result.nonGrav);
-		const auto& names = layout.names;
+		auto layout = readable::layout(result.type, result.nonGrav);
+		result.names = std::move(layout.names);
 		const auto parameterHeader = std::ranges::find_if(
 		    rows, [](const auto& row) { return row.size() >= 3 && row[0] == "Parameter" && row[1] == "Value"; });
-		const int n = static_cast<int>(names.size());
+		const int n = static_cast<int>(result.names.size());
 		if (parameterHeader == rows.end() || std::distance(parameterHeader, rows.end()) <= n)
 			throw std::invalid_argument("Missing readable orbit parameters");
-		Eigen::VectorXd values(n);
+		result.values.resize(n);
 		for (int i = 0; i < n; ++i) {
 			const auto& row = *(parameterHeader + 1 + i);
-			if (row.size() != 4 || row[0] != names[i] || row[3] != layout.units[i])
+			if (row.size() != 4 || row[0] != result.names[i] || row[3] != layout.units[i])
 				throw std::invalid_argument("Invalid readable orbit parameter order");
-			values(i) = number(row[1]);
-			if (i >= 6 && values(i) != result.nonGrav.fitParameterValue(i - 6))
+			result.values(i) = number(row[1]);
+			if (i >= 6 && result.values(i) != result.nonGrav.fitParameterValue(i - 6))
 				throw std::invalid_argument("Readable non-gravitational values disagree");
 		}
+		return result;
+	}
+
+	static FitParameterCovariance readCovariance(const Rows& rows, const std::vector<std::string>& names)
+	{
+		const int n = static_cast<int>(names.size());
 		const auto matrix = std::ranges::find_if(rows, [](const auto& row) {
 			return row.size() == 3 && row[0] == "Objective-scaled" && row[1] == "covariance" && row[2] == "matrix:";
 		});
-		if (matrix == rows.end() || std::distance(matrix, rows.end()) < n + 2 || *(matrix + 1) != names)
+		if (matrix == rows.end())
+			return {};
+		if (std::distance(matrix, rows.end()) < n + 2 || *(matrix + 1) != names)
 			throw std::invalid_argument("Missing or invalid readable covariance");
-		result.covariance.resize(n, n);
+		FitParameterCovariance covariance(n, n);
 		for (int i = 0; i < n; ++i) {
 			const auto& row = *(matrix + 2 + i);
 			if (row.size() != static_cast<std::size_t>(n + 1) || row[0] != names[i])
 				throw std::invalid_argument("Invalid readable covariance row");
 			for (int j = 0; j < n; ++j)
-				result.covariance(i, j) = number(row[j + 1]);
+				covariance(i, j) = number(row[j + 1]);
 		}
+		return covariance;
+	}
+
+	bool matchesReadableSolution(const std::filesystem::path& directory, const std::string& objectName,
+	                             const FitResult& fit, const OrbitProjections& projections)
+	{
+		if (!fit.fitEpochOrbit || !fit.orbit)
+			return false;
+		const auto matches = [&](const char* filename, std::string_view type, const OrbitProjection& expected) {
+			const auto path = directory / filename;
+			if (!std::filesystem::exists(path))
+				return type != "cartesian";
+			if (!expected.available())
+				return false;
+			std::ifstream input(path);
+			const auto rows = readRows(input);
+			const auto saved = readParameters(rows);
+			if (saved.type != type || saved.objectName != objectName || saved.mjd != expected.epochMjdTdb ||
+			    !projections.matchesModel(saved.nonGrav) || saved.values.size() != expected.values.size() ||
+			    saved.values != expected.values)
+				return false;
+			const auto covariance = readCovariance(rows, saved.names);
+			const auto& header = required(rows, "Covariance:");
+			if (!expected.hasCovariance())
+				return !covariance.size() && header.size() == 2 && header[1] == "unavailable";
+			return covariance.size() && covariance == expected.covariance && header.size() == 6 &&
+			       header[1] == "objective-scaled;" &&
+			       number(header.back()) == fit.uncertainty.covarianceObjectiveScale;
+		};
+		if (!matches(readableFiles.cartesian, "cartesian", projections.cartesian))
+			return false;
+		if (projections.cometary)
+			return !std::filesystem::exists(directory / readableFiles.keplerian) &&
+			       !std::filesystem::exists(directory / readableFiles.equinoctial) &&
+			       matches(readableFiles.cometary, "cometary", projections.classical);
+		return !std::filesystem::exists(directory / readableFiles.cometary) &&
+		       matches(readableFiles.keplerian, "keplerian", projections.classical) &&
+		       matches(readableFiles.equinoctial, "equinoctial", projections.equinoctial);
+	}
+
+	OrbitSolution readReadable(std::istream& stream)
+	{
+		const auto rows = readRows(stream);
+		auto [objectName, type, mjd, nonGrav, names, values] = readParameters(rows);
+		OrbitSolution result;
+		result.objectName = std::move(objectName);
+		result.nonGrav = nonGrav;
+		result.covariance = readCovariance(rows, names);
+		if (!result.covariance.size())
+			throw std::invalid_argument("Missing readable covariance");
 		validateCovariance(result.covariance);
 		if (type != "cartesian") {
 			const int first = type == "equinoctial" ? 5 : 2;

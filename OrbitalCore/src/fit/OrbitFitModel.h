@@ -33,6 +33,17 @@ namespace orbital_core::fit {
 			std::vector<Eigen::MatrixXd> jacobians;
 		};
 
+		// Canonical state and its derivative in fitted parameter order.
+		// Zero columns request only the nominal orbit, without variational equations.
+		struct OutputTransport {
+			Orbit_p orbit;
+			Eigen::Matrix<double, 6, Eigen::Dynamic> jacobian;
+		};
+
+		[[nodiscard]] OutputTransport transportToOutput(const Orbit_p& fitOrbit, double outputEpochJdTdb,
+		                                                Eigen::Index jacobianColumns,
+		                                                std::stop_token cancel = {}) const;
+
 		[[nodiscard]] const auto& observations() const noexcept { return observations_; }
 
 		[[nodiscard]] int residualOffset(std::size_t i) const { return residualOffsets_.at(i); }

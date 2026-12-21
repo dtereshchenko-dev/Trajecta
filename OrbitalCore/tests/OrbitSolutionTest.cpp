@@ -128,6 +128,31 @@ namespace {
 		EXPECT_EQ(loadOrbitSolution(directory).nominal.epochMjd(), m_fit.fitEpochOrbit->epochMjd());
 	}
 
+	TEST_F(OrbitSolutionTest, RestoresCovarianceAtTheReportedEpoch)
+	{
+		nonGrav(NgModel::Yarkovsky);
+		m_fit.orbit =
+		    make_orbit_from_states_vectors(StateVectors(Vec3D(.8, .35, .04), Vec3D(-.3, 1.05, .035)), 2460010.5);
+		auto& output = m_fit.uncertainty.outputCovariance;
+		output = {m_fit.orbit->epochMjd(), m_fit.uncertainty.fitParameterCovariance};
+		output.parameters.topLeftCorner<6, 6>() *= 4;
+		output.parameters(0, 6) = output.parameters(6, 0) = -1e-22;
+		for (auto format : {OrbitFileFormat::Oef, OrbitFileFormat::Readable}) {
+			const auto directory = Exporter::save(exportContext(format), {ExportProduct::All}).directory;
+			const auto& files = orbitFiles(format);
+			const auto fit = loadOrbitSolution(directory);
+			EXPECT_EQ(fit.nominal.epochMjd(), m_fit.fitEpochOrbit->epochMjd());
+			EXPECT_TRUE(fit.covariance.isApprox(m_fit.uncertainty.fitParameterCovariance, 1e-8));
+			for (const auto* file : {files.keplerian, files.equinoctial}) {
+				const auto elements = loadOrbitSolution(directory / file);
+				EXPECT_EQ(elements.nominal.epochMjd(), output.epochMjdTdb);
+				EXPECT_TRUE(elements.covariance.isApprox(output.parameters, 1e-8));
+				ASSERT_EQ(elements.covariance.rows(), 7);
+				EXPECT_NEAR(elements.covariance(0, 6), output.parameters(0, 6), 1e-30);
+			}
+		}
+	}
+
 	TEST_F(OrbitSolutionTest, ReadableImportRejectsUnsupportedVersionAndWrongUnits)
 	{
 		const auto directory = Exporter::save(exportContext(), {ExportProduct::StateVectors}).directory;

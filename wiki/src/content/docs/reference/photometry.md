@@ -33,7 +33,8 @@ available, so inclusion in the orbital fit and inclusion in this photometric
 estimate are not equivalent.
 
 All usable magnitudes contribute to the estimate; there is no independent
-photometric outlier rejection. For asteroids, the RWO export may flag a
+photometric outlier rejection. For asteroids, the
+[residual report](../formats/#observations-and-residuals) may flag a
 photometric residual using a leave-one-out check, but that flag does not
 remove the measurement from the fitted H or its uncertainties.
 

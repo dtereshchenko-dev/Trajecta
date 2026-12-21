@@ -141,8 +141,9 @@ the full matrix when non-gravitational parameters and their cross terms matter.
 
 ### Initial orbit JSON
 
-The UI can use a supplied initial state instead of automatic IOD. Place a JSON
-file next to the observations, replacing their extension with `_init_state.json`.
+Both the UI and CLI can use a supplied initial state instead of automatic IOD.
+Place the JSON file beside the observations. Replace the observation file's
+extension with `_init_state.json` to name the JSON file.
 The state is an initial guess, not a fitted result; the configured force model,
 weighting and selection still apply. A missing or invalid file falls back to
 automatic IOD. The input is not embedded in ADES and is not submitted to MPC.
@@ -270,8 +271,8 @@ DE441 can be downloaded through Data sources.
 SB441-N16 is optional and is not deployed by the build. The application can
 download [JPL SB441-N16](https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp)
 (615.8 MiB) in Data sources. It checks the full SHA-256 and installs the file
-atomically under the user's local application data; restart to activate it.
-A manually installed `sb441-n16.bsp` beside the executable is still supported.
+atomically in the same `ephemerides` directory as DE440 and DE441; restart to
+activate it. Neither the desktop app nor the CLI searches beside the executable for SB441.
 A previously installed file is not removed by a build.
 
 The repository includes `OBSCODE.dat`, `RADCODE.dat`, `weights/vfcc17.rules`,
@@ -305,11 +306,12 @@ respective ranges. Missing files or dates outside coverage can cause fallbacks
 or errors. These files have different roles and must not be substituted by
 simply renaming another IERS product.
 
-The application can download SB441-N16. It checks the optical and radar
-observatory catalogues in the background, and checks the three PCK sources
-when Data sources opens or is refreshed. PCK files are downloaded individually
-on request, validated and installed in the user data directory on the next
-start. Both the application and CLI read Earth-orientation and historical time data from the user directory.
+The application checks the optical and radar observatory catalogues and the
+three Earth PCK files for updates at startup. Opening **Data sources**
+refreshes local status. **Check again** also repeats the online checks.
+PCK files are downloaded individually on request, validated and installed
+in the user data directory on the next start. Both the application and CLI
+read Earth-orientation and historical time data from the user directory.
 
 For the debias tables currently used by the project, SHA-256 after
 extraction is `3ad243953731218565cbb25937e87803165ac28e4c948f06e52c6f8b9e1af887`

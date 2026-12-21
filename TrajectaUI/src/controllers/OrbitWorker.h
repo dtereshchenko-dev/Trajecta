@@ -8,6 +8,7 @@
 #include "NBodyPropagator.h"
 #include <stop_token>
 #include "orbital_core/FitPipeline.h"
+#include "orbital_core/OrbitCenter.h"
 
 struct OptimizationSettings {
 	orbital_core::NonGravModelKind nonGravModel{orbital_core::NonGravModelKind::MarsdenH2O};
@@ -44,6 +45,7 @@ struct OrbitFitJob {
 	OptimizationSettings settings;
 	OrbitFitInput input;
 	Orbit_p initialOrbit;
+	orbital_core::OrbitCenter center;
 };
 
 class OrbitWorker : public QObject {
@@ -54,6 +56,8 @@ class OrbitWorker : public QObject {
 	~OrbitWorker() override = default;
 
 	[[nodiscard]] const orbital_core::FitPipelineResult& result() const noexcept { return m_result; }
+
+	[[nodiscard]] const orbital_core::OrbitView& orbitView() const noexcept { return m_view; }
 
 	[[nodiscard]] const std::filesystem::path& solutionDirectory() const noexcept { return m_solutionDirectory; }
 
@@ -69,5 +73,6 @@ class OrbitWorker : public QObject {
 
    private:
 	orbital_core::FitPipelineResult m_result;
+	orbital_core::OrbitView m_view;
 	std::filesystem::path m_solutionDirectory;
 };

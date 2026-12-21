@@ -188,14 +188,112 @@ TEST_F(ExporterOefTest, ReadableExportReplacesObsoleteElementsAndRestoresCometar
 	const auto result = save({ExportProduct::All}, OrbitFileFormat::Readable);
 	const auto dir = result.directory;
 	ASSERT_TRUE(std::filesystem::exists(dir / "orbit_keplerian.txt"));
+	std::ofstream(dir / planetocentricFile)
+	    << "Format: " << readableOrbitFormatVersion << "\n\n2020VV - planetocentric orbit\n";
 	setCometaryOrbit(1.0001);
 	(void)save({ExportProduct::All}, OrbitFileFormat::Readable);
+	EXPECT_FALSE(std::filesystem::exists(dir / planetocentricFile));
 	EXPECT_TRUE(std::filesystem::exists(dir / "orbit_cometary.txt"));
 	EXPECT_FALSE(std::filesystem::exists(dir / "orbit_keplerian.txt"));
 	EXPECT_FALSE(std::filesystem::exists(dir / "orbit_equinoctial.txt"));
 	const auto restored = loadOrbitSolution(dir / "orbit_cometary.txt");
 	EXPECT_LT((restored.nominal.getR() - fit.fitEpochOrbit->getR()).magnitude(), 1e-10);
 	EXPECT_LT((restored.nominal.getV() - fit.fitEpochOrbit->getV()).magnitude(), 1e-10);
+}
+
+TEST_F(ExporterOefTest, UnsupportedPlanetocentricVersionPreservesExistingSolution)
+{
+	FitPipelineResult result;
+	result.observations.objectName = "2020VV";
+	result.fit = fit;
+	const auto dir = save({ExportProduct::All}, OrbitFileFormat::Readable).directory;
+	const auto original = readFileBytes(dir / readableFiles.cartesian);
+	const auto path = dir / planetocentricFile;
+	std::ofstream(path) << "Format: v2.0\n\n2020VV - planetocentric orbit\n";
+	const auto future = readFileBytes(path);
+	EXPECT_THROW(Exporter::updateOrbitView(result, dir, {}), std::runtime_error);
+	setCometaryOrbit(1.0001);
+	EXPECT_THROW((void)save({ExportProduct::All}, OrbitFileFormat::Readable), std::runtime_error);
+	EXPECT_EQ(readFileBytes(path), future);
+	EXPECT_EQ(readFileBytes(dir / readableFiles.cartesian), original);
+}
+
+TEST_F(ExporterOefTest, CenterUpdateChecksTheSavedStateWithoutRequiringAnImportableCovariance)
+{
+	FitPipelineResult result;
+	result.observations.objectName = "2020VV";
+	fit.uncertainty.cartesianStateCovariance.setZero();
+	for (double variance : {0.0, 1e-12}) {
+		fit.uncertainty.cartesianStateCovariance(0, 0) = variance;
+		result.fit = fit;
+		const auto dir = save({ExportProduct::All}, OrbitFileFormat::Readable).directory;
+		const auto file = dir / readableFiles.cartesian;
+		const auto original = readFileBytes(file);
+		EXPECT_NO_THROW(Exporter::updateOrbitView(result, dir, {}));
+		result.fit.uncertainty.cartesianStateCovariance(0, 0) = 2e-12;
+		EXPECT_THROW(Exporter::updateOrbitView(result, dir, {}), std::runtime_error);
+		result.fit = fit;
+		result.fit.orbit = std::make_shared<Orbit>(*fit.orbit);
+		result.fit.orbit->setEpochMjd(fit.orbit->epochMjd() + 1);
+		EXPECT_THROW(Exporter::updateOrbitView(result, dir, {}), std::runtime_error);
+		result.fit.orbit = fit.orbit;
+		result.fit.fitEpochOrbit = std::make_shared<Orbit>(*fit.fitEpochOrbit);
+		result.fit.fitEpochOrbit->setV(fit.fitEpochOrbit->getV() + Vec3D(0, 0, 1e-8));
+		EXPECT_THROW(Exporter::updateOrbitView(result, dir, {}), std::runtime_error);
+		EXPECT_EQ(readFileBytes(file), original);
+	}
+}
+
+TEST_F(ExporterOefTest, SavesFittedNonGravWithoutCovarianceButRejectsWrongDimension)
+{
+	FitPipelineResult result;
+	result.observations.objectName = "2020VV";
+	result.fit = fit;
+	result.fit.uncertainty = {};
+	auto& ng = result.fit.finalNonGrav;
+	ng.setModel(NgModel::InverseSquare);
+	ng.setEnabled(true);
+	ng.setFitParameterMask(NgParameterMask::A1 | NgParameterMask::A2);
+	ng.setParams(1e-9, -2e-12, 0.0);
+
+	const auto dir = Exporter::saveSolution(result, {}, root).directory;
+	for (const auto file : {readableFiles.cartesian, readableFiles.keplerian, readableFiles.equinoctial})
+		ASSERT_TRUE(std::filesystem::exists(dir / file));
+	EXPECT_NO_THROW(Exporter::updateOrbitView(result, dir, {}));
+	EXPECT_THROW((void)loadOrbitSolution(dir), std::invalid_argument);
+
+	result.fit.uncertainty.fitParameterCovariance = FitParameterCovariance::Identity(6, 6);
+	EXPECT_THROW((void)Exporter::saveSolution(result, {}, root), std::invalid_argument);
+}
+
+TEST_F(ExporterOefTest, CenterUpdateRejectsChangesToForceModelAndCrossCovariance)
+{
+	auto& ng = fit.finalNonGrav;
+	ng.setModel(NgModel::InverseSquare);
+	ng.setEnabled(true);
+	ng.setFitParameterMask(NgParameterMask::A1);
+	ng.setParams(1e-9, -2e-12, 0.0);
+	fit.uncertainty.fitParameterCovariance = FitParameterCovariance::Identity(7, 7) * 1e-20;
+	FitPipelineResult result;
+	result.observations.objectName = "2020VV";
+	result.fit = fit;
+	const auto dir = save({ExportProduct::All}, OrbitFileFormat::Readable).directory;
+	const auto view = makeOrbitView(result, EphemerisPlanet::Sun);
+	EXPECT_NO_THROW(Exporter::updateOrbitView(result, dir, view));
+	result.fit.finalNonGrav.setDT(1.0);
+	EXPECT_FALSE(view.heliocentric->matches(result.fit));
+	result.fit.finalNonGrav = ng;
+	ng.setParams(1e-9, 0.0, 0.0);
+	(void)save({ExportProduct::StateVectors}, OrbitFileFormat::Readable);
+	EXPECT_THROW(Exporter::updateOrbitView(result, dir, view), std::runtime_error);
+	fit = result.fit;
+	(void)save({ExportProduct::StateVectors}, OrbitFileFormat::Readable);
+	auto& cov = fit.uncertainty.fitParameterCovariance;
+	cov(0, 6) = cov(6, 0) = 1e-22;
+	(void)save({ExportProduct::OrbitElements}, OrbitFileFormat::Readable);
+	EXPECT_THROW(Exporter::updateOrbitView(result, dir, view), std::runtime_error);
+	result.fit.orbit->setV(result.fit.orbit->getV() + Vec3D(0, 0, 1e-8));
+	EXPECT_FALSE(view.heliocentric->matches(result.fit));
 }
 
 TEST_F(ExporterOefTest, FullExportReplacesOnlyStaleAutomaticSolutionFiles)
@@ -531,12 +629,14 @@ TEST_F(ExporterOefTest, CometaryCovarianceUsesAnalyticJacobianAndBothDegreeAxes)
 	const Eigen::Vector<double, 6> sigma(1e-6, 2e-6, 3e-6, 1e-8, 2e-8, 3e-8);
 	cometary::Matrix6 correlation = cometary::Matrix6::Constant(0.1);
 	correlation.diagonal().setOnes();
-	fit.uncertainty.cartesianStateCovariance = sigma.asDiagonal() * correlation * sigma.asDiagonal();
-	const auto coordinates = hazard::cometaryCoordinates(*fit.fitEpochOrbit, fit.finalNonGrav);
+	auto& transported = fit.uncertainty.outputCovariance;
+	transported.epochMjdTdb = fit.orbit->epochMjd();
+	transported.parameters = sigma.asDiagonal() * correlation * sigma.asDiagonal();
+	const auto coordinates = hazard::cometaryCoordinates(*fit.orbit, fit.finalNonGrav);
 	ASSERT_TRUE(coordinates);
 	const auto jacobian = cometary::cartesianToElementsJacobian(coordinates->head<6>());
 	ASSERT_TRUE(jacobian);
-	cometary::Matrix6 expected = *jacobian * fit.uncertainty.cartesianStateCovariance * jacobian->transpose();
+	cometary::Matrix6 expected = *jacobian * transported.parameters * jacobian->transpose();
 	expected = (0.5 * (expected + expected.transpose())).eval();
 	for (int i = 2; i < 6; ++i) {
 		expected.row(i) *= Constants::RAD_TO_DEG;
@@ -546,8 +646,8 @@ TEST_F(ExporterOefTest, CometaryCovarianceUsesAnalyticJacobianAndBothDegreeAxes)
 	const auto output = readOef(report.directory / "orbit_cometary_oef.txt");
 	EXPECT_LT((output.matrix("COV") - expected).norm() / expected.norm(), 2e-14);
 	EXPECT_LT(standardizedInverseError(output), 2e-7);
-	EXPECT_EQ(output.vector("MJD")(0), fit.fitEpochOrbit->epochMjd());
-	EXPECT_NE(output.vector("MJD")(0), fit.orbit->epochMjd());
+	EXPECT_EQ(output.vector("MJD")(0), fit.orbit->epochMjd());
+	EXPECT_EQ(readOef(report.directory / oefFiles.cartesian).vector("MJD")(0), fit.fitEpochOrbit->epochMjd());
 	EXPECT_EQ(report.files.size(), 2u);
 }
 

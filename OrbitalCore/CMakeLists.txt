@@ -252,6 +252,8 @@ add_library(OrbitalCore SHARED
     api/orbital_core/Vec3D.h
     api/orbital_core/Constants.h
     api/orbital_core/Orbit.h
+    api/orbital_core/OrbitCenter.h
+    api/orbital_core/OrbitProjections.h
     api/orbital_core/ObsNode.h
     api/orbital_core/StateVectors.h
     api/orbital_core/Residuals.h
@@ -272,6 +274,7 @@ add_library(OrbitalCore SHARED
     api/orbital_core/RuntimeData.h
     api/orbital_core/FitConfig.h
     api/orbital_core/FitResult.h
+    src/fit/FitResult.cpp
     api/orbital_core/Exporter.h
     api/orbital_core/InitialOrbitFile.h
     api/orbital_core/OrbitFileFormat.h
@@ -297,6 +300,8 @@ add_library(OrbitalCore SHARED
     api/orbital_core/TimeScale.h    src/TimeScale.cpp
     src/Vec3D.cpp
     src/Orbit.cpp
+    src/OrbitCenter.cpp
+    src/OrbitProjections.cpp
     api/orbital_core/CometaryCoordinates.h
     src/CometaryCoordinates.cpp
     src/OrbitOptimizer.h            src/OrbitOptimizer.cpp
@@ -304,7 +309,8 @@ add_library(OrbitalCore SHARED
     src/EphemeridesContainer.h      src/EphemeridesContainer.cpp
     api/orbital_core/Ephemeris.h    src/ephemerides/Ephemeris.cpp
     api/orbital_core/RelativeMotion.h src/propagator/RelativeMotion.cpp src/propagator/CaptureTimeUncertainty.cpp
-    src/propagator/RelativeMotionInternal.h
+    api/orbital_core/RelativeState.h
+    src/propagator/RelativeMotionInternal.h src/propagator/RelativeGeometry.h
     src/uncertainty/LinearizedCovariance.h
     src/obs/IObservationReader.h    src/obs/ObservationReaders.cpp
     src/obs/Mpc80ColumnReader.h     src/obs/Mpc80ColumnReader.cpp
@@ -394,6 +400,7 @@ add_library(OrbitalCore SHARED
     src/export/Exporter.cpp
     src/export/ExportBatch.cpp
     src/export/SolutionSnapshot.cpp
+    src/export/PlanetocentricReport.cpp
     src/io/InitialOrbitFile.cpp
     src/export/ExportInternal.h
     src/export/OrbitExportCommon.cpp
@@ -655,6 +662,7 @@ add_executable(OrbitalCoreTests
     tests/TypesTest.cpp
     tests/Vec3DTest.cpp
     tests/OrbitTest.cpp
+    tests/OrbitCenterTest.cpp
     tests/CometaryCoordinatesTest.cpp
     tests/OrbitFitCometaryUncertaintyTest.cpp
     src/fit/OrbitFitModel.cpp

@@ -1,0 +1,9 @@
+{
+  "epoch": {"value": 2459580.5, "format": "JD", "scale": "TDB"},
+  "center": "Sun",
+  "frame": "EQUM J2000",
+  "position_unit": "AU",
+  "velocity_unit": "AU/day",
+  "position": [4.607220346473771, -1.587142660891679, -0.7564109586770610],
+  "velocity": [0.001179720834097676, 0.005542466976330612, 0.002198000914312481]
+}

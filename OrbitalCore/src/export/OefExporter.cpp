@@ -1,12 +1,8 @@
 #include "ExportInternal.h"
 #include "OefLayout.h"
-#include "OefCoordinates.h"
 #include "orbital_core/Constants.h"
-#include "orbital_core/CometaryCoordinates.h"
-#include "orbital_core/StateVectors.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/hazard/PhaClassifier.h"
-#include "hazard/LovCoordinateChart.h"
 #include "hazard/CloseApproachKinematics.h"
 #include "orbital_core/uncertainty/CovarianceDiagnostics.h"
 #include <algorithm>
@@ -136,20 +132,15 @@ namespace orbital_core::export_detail {
 			os.precision(oldPrecision);
 		}
 
-		template <class Matrix>
-		void writeRmsLine(std::ostream& os, const Matrix& cov)
+		void writeRmsLine(std::ostream& os, const OrbitProjection& projection, const NonGravModel& ng)
 		{
-			if (!usableCovariance(cov))
-				return;
-
+			const auto scales = oef::layout(ng).scales;
 			const auto oldFlags = os.flags();
 			const auto oldPrecision = os.precision();
 			os << "! RMS ";
 			os << std::uppercase << std::scientific << std::setprecision(5);
-			for (Eigen::Index i = 0; i < cov.rows(); ++i) {
-				const double variance = cov(i, i);
-				os << ' ' << std::setw(13) << (variance > 0.0 ? std::sqrt(variance) : 0.0);
-			}
+			for (Eigen::Index i = 0; i < projection.sigmas.size(); ++i)
+				os << ' ' << std::setw(13) << std::max(0.0, projection.sigmas(i) * scales(i));
 			os << '\n';
 			os.flags(oldFlags);
 			os.precision(oldPrecision);
@@ -162,13 +153,14 @@ namespace orbital_core::export_detail {
 				writeUpperTriangular(os, "NOR", *inverse);
 		}
 
-		template <class Matrix>
-		void writeCovarianceAndNormal(std::ostream& os, const Matrix& cov)
+		void writeCovarianceAndNormal(std::ostream& os, const OrbitProjection& projection, const NonGravModel& ng)
 		{
+			if (!projection.hasCovariance())
+				return;
+			const auto cov = oef::scaledCovariance(projection.covariance, ng);
 			if (!usableCovariance(cov))
 				return;
-
-			writeRmsLine(os, cov);
+			writeRmsLine(os, projection, ng);
 			writeUpperTriangular(os, "COV", cov);
 			writeNormalFromCovariance(os, cov);
 		}
@@ -200,15 +192,11 @@ namespace orbital_core::export_detail {
 			os.precision(oldPrecision);
 		}
 
-		void writeCartesianOefValues(std::ostream& os, const Vec3D& r, const Vec3D& v)
+		void writeCartesianOefValues(std::ostream& os, const Eigen::VectorXd& values)
 		{
 			os << " CAR";
-			writeOefScientific(os, r.x);
-			writeOefScientific(os, r.y);
-			writeOefScientific(os, r.z);
-			writeOefScientific(os, v.x);
-			writeOefScientific(os, v.y);
-			writeOefScientific(os, v.z);
+			for (int i = 0; i < 6; ++i)
+				writeOefScientific(os, values(i));
 			os << '\n';
 		}
 
@@ -244,16 +232,6 @@ namespace orbital_core::export_detail {
 			for (int i = 2; i < 6; ++i)
 				writeOefFixed(os, values(i), 18, 13);
 			os << '\n';
-		}
-
-		[[nodiscard]] Eigen::VectorXd equinoctialValuesForOef(const Orbit& orbit, const NonGravModel& ng)
-		{
-			auto coordinates = hazard::equinoctialCoordinates(orbit, ng);
-			if (!coordinates)
-				throw std::runtime_error("cannot export EQU for an unsupported Cartesian state");
-			Eigen::VectorXd out = *coordinates;
-			out(5) = Convertors::radiansToDegrees(out(5));
-			return out;
 		}
 
 		template <class Matrix>
@@ -294,21 +272,16 @@ namespace orbital_core::export_detail {
 			return;
 		auto os = openTextFile(file);
 		const FitResult& fit = *context.fitResult;
-		const Orbit_p& orbit = exportStateOrbit(fit);
-		if (!orbit)
-			throw std::runtime_error("cannot export cartesian OEF without orbit");
-
-		const Vec3D r = orbit->getR();
-		const Vec3D v = orbit->getV() * Constants::GAUSS_K;
+		const auto& state = session.cartesian();
 
 		writeOefHeader(os, fit.finalNonGrav);
 		os << objectDesignator(context) << '\n';
 		os << "! Cartesian state: x, y, z [AU], vx, vy, vz [AU/day]\n";
-		writeCartesianOefValues(os, r, v);
-		writeOefMjd(os, orbit->epochMjd());
+		writeCartesianOefValues(os, state.values);
+		writeOefMjd(os, state.epochMjdTdb);
 		writeMagnitudeLine(os, session);
 		writeLspLine(os, fit);
-		writeCovarianceAndNormal(os, oef::scaledCovariance(physicalCovarianceForExport(fit), fit.finalNonGrav));
+		writeCovarianceAndNormal(os, state, fit.finalNonGrav);
 
 		os.close();
 		session.report.files.push_back(file);
@@ -320,27 +293,23 @@ namespace orbital_core::export_detail {
 		const auto file = session.directory / oefFiles.equinoctial;
 		auto os = openTextFile(file);
 		const FitResult& fit = *context.fitResult;
-		const Orbit_p& orbit = exportStateOrbit(fit);
-		if (!orbit)
-			throw std::runtime_error("cannot export equinoctial OEF without orbit");
-
-		const Eigen::VectorXd values = equinoctialValuesForOef(*orbit, fit.finalNonGrav);
-		const FitParameterCovariance physicalCov = physicalCovarianceForExport(fit);
-		const auto covRadians = equinoctialCovarianceRadians(*orbit, physicalCov, fit.finalNonGrav);
+		const auto& equ = session.equinoctial();
 
 		writeOefHeader(os, fit.finalNonGrav);
 		os << objectDesignator(context) << '\n';
 		os << "! Equinoctial elements: a, e*sin(LP), e*cos(LP), tan(i/2)*sin(LN), tan(i/2)*cos(LN), mean long.\n";
-		writeEquinoctialOefValues(os, values);
-		writeOefMjd(os, orbit->epochMjd());
+		writeEquinoctialOefValues(os, equ.values);
+		writeOefMjd(os, equ.epochMjdTdb);
 		writeMagnitudeLine(os, session);
 		writeLspLine(os, fit);
-		if (covRadians) {
-			Eigen::MatrixXd cov = oef::scaledCovariance(*covRadians, fit.finalNonGrav);
-			Eigen::VectorXd dummy = Eigen::VectorXd::Zero(cov.rows());
-			scaleAngleCoordinatesToDegrees(dummy, &cov, 5, 5);
-			writeRmsLine(os, cov);
-			writeEigenAndWeakAxis(os, oef::scaledCovariance(*covRadians, fit.finalNonGrav));
+		if (equ.hasCovariance()) {
+			const auto radians =
+			    oef::scaledCovariance(session.projections().equinoctialCovarianceRadians, fit.finalNonGrav);
+			auto cov = radians;
+			cov.row(5) *= Constants::RAD_TO_DEG;
+			cov.col(5) *= Constants::RAD_TO_DEG;
+			writeRmsLine(os, equ, fit.finalNonGrav);
+			writeEigenAndWeakAxis(os, radians);
 			writeUpperTriangular(os, "COV", cov);
 			writeNormalFromCovariance(os, cov);
 		}
@@ -355,36 +324,17 @@ namespace orbital_core::export_detail {
 		const auto file = session.directory / oefFiles.keplerian;
 		auto os = openTextFile(file);
 		const FitResult& fit = *context.fitResult;
-		const Orbit_p& orbit = exportStateOrbit(fit);
-		if (!orbit)
-			throw std::runtime_error("cannot export keplerian OEF without orbit");
-
-		const auto radians = hazard::keplerianCoordinates(*orbit, fit.finalNonGrav);
-		if (!radians)
-			throw std::runtime_error("cannot export keplerian OEF for this orbit");
-		Eigen::VectorXd values = *radians;
-		scaleAngleCoordinatesToDegrees(values, nullptr, 2, 5);
-
-		const FitParameterCovariance physicalCov = physicalCovarianceForExport(fit);
-		std::optional<Eigen::MatrixXd> cov;
-		if (usableCovariance(physicalCov)) {
-			const auto jacobian = oef::physicalToKeplerianJacobian(*radians);
-			cov = jacobian * physicalCov * jacobian.transpose();
-			*cov = (0.5 * (*cov + cov->transpose())).eval();
-			Eigen::VectorXd dummy = Eigen::VectorXd::Zero(cov->rows());
-			scaleAngleCoordinatesToDegrees(dummy, &*cov, 2, 5);
-		}
+		const auto& kep = session.classical();
 
 		writeOefHeader(os, fit.finalNonGrav);
 		os << objectDesignator(context) << '\n';
 		os << "! Keplerian elements: a, e, i, long. node, arg. peric., mean anomaly\n";
-		writeKeplerianOefValues(os, values);
-		writeOefMjd(os, orbit->epochMjd());
+		writeKeplerianOefValues(os, kep.values);
+		writeOefMjd(os, kep.epochMjdTdb);
 		writeMagnitudeLine(os, session);
 		writeLspLine(os, fit);
-		writeKeplerianUsefulData(os, *orbit, session);
-		if (cov)
-			writeCovarianceAndNormal(os, oef::scaledCovariance(*cov, fit.finalNonGrav));
+		writeKeplerianUsefulData(os, *fit.orbit, session);
+		writeCovarianceAndNormal(os, kep, fit.finalNonGrav);
 
 		os.close();
 		session.report.files.push_back(file);
@@ -394,43 +344,23 @@ namespace orbital_core::export_detail {
 	{
 		const auto& context = session.context;
 		const FitResult& fit = *context.fitResult;
-		const Orbit_p& orbit = exportStateOrbit(fit);
-		if (!orbit)
-			throw std::runtime_error("cannot export cometary OEF without orbit");
-
-		const auto radians = hazard::cometaryCoordinates(*orbit, fit.finalNonGrav);
-		if (!radians || radians->size() < 6 || !radians->allFinite())
-			throw std::runtime_error("cannot export COT for an unsupported Cartesian state");
-		Eigen::VectorXd values = *radians;
-		scaleAngleCoordinatesToDegrees(values, nullptr, 2, 5);
-
-		const FitParameterCovariance physicalCov = physicalCovarianceForExport(fit);
-		std::optional<Eigen::MatrixXd> cov;
-		if (usableCovariance(physicalCov)) {
-			auto chart = hazard::makeCometaryLovChart(*orbit, physicalCov, fit.finalNonGrav);
-			if (chart.valid && chart.coordinateCovariance.rows() == values.size() &&
-			    usableCovariance(chart.coordinateCovariance)) {
-				cov = std::move(chart.coordinateCovariance);
-				Eigen::VectorXd dummy = Eigen::VectorXd::Zero(cov->rows());
-				scaleAngleCoordinatesToDegrees(dummy, &*cov, 2, 5);
-			}
-		}
+		const auto& cot = session.classical();
 
 		const auto file = session.directory / oefFiles.cometary;
 		auto os = openTextFile(file);
 		writeOefHeader(os, fit.finalNonGrav);
 		os << objectDesignator(context) << '\n';
 		os << "! Cometary elements: q [AU], e, i, long. node, arg. peric., true anomaly [deg]\n";
-		writeCometaryOefValues(os, values);
-		writeOefMjd(os, orbit->epochMjd());
+		writeCometaryOefValues(os, cot.values);
+		writeOefMjd(os, cot.epochMjdTdb);
 		writeMagnitudeLine(os, session);
 		writeLspLine(os, fit);
-		if (cov && cov->allFinite()) {
-			*cov = oef::scaledCovariance(*cov, fit.finalNonGrav);
-			if ((cov->diagonal().array() >= 0.0).all())
-				writeRmsLine(os, *cov);
-			writeUpperTriangular(os, "COV", *cov);
-			writeNormalFromCovariance(os, *cov);
+		if (cot.hasCovariance()) {
+			const auto cov = oef::scaledCovariance(cot.covariance, fit.finalNonGrav);
+			if ((cov.diagonal().array() >= 0.0).all())
+				writeRmsLine(os, cot, fit.finalNonGrav);
+			writeUpperTriangular(os, "COV", cov);
+			writeNormalFromCovariance(os, cov);
 		} else {
 			os << "! COVARIANCE_UNAVAILABLE\n";
 		}
@@ -440,9 +370,7 @@ namespace orbital_core::export_detail {
 
 	void writeOefElements(ExportSession& session)
 	{
-		const auto& context = session.context;
-		const Orbit_p& orbit = exportStateOrbit(*context.fitResult);
-		if (orbit && cometary::usesCometaryElements(orbit->getExcentricity())) {
+		if (session.projections().cometary) {
 			writeCartesianOef(session);
 			writeCometaryOef(session);
 			return;

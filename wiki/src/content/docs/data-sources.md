@@ -51,7 +51,7 @@ calculation settings when you want to use it.
 | PCK: historical orientation, recent orientation and long-term prediction | Earth gravity pole, stations, topocentric ephemerides and Earth-fixed crossing coordinates. The predictive file is less accurate in the long term. |
 | Historical TT-UT1 | Historical time conversion. |
 | Astrometric weights: VFCC17 | Observation weights when the VFCC17 scheme is selected. |
-| Astrometric debias: FCCT14 and EFCC18 | Catalogue corrections when the corresponding debias model is selected. |
+| Astrometric debias: EFCC18 | Catalogue corrections when **Astrometric catalogue debias** is enabled in **Settings → Fit**. |
 
 The time-varying Earth gravity pole uses PCK when it covers the epoch. Outside
 PCK coverage, the gravity model falls back to C04; beyond its observed records,
@@ -114,6 +114,10 @@ PCK updates are stored there too:
   `observatories` and `earth_orientation` folders.
 - **Linux:** `~/.local/share/Trajecta/Trajecta/` by default. If `XDG_DATA_HOME`
   is set, it replaces `~/.local/share`.
+
+Keep `sb441-n16.bsp` in the same `ephemerides` folder as DE440 and DE441.
+Neither the desktop application nor the CLI looks for SB441-N16 beside the
+executable.
 
 Calculation results are stored separately, in dated folders grouped by object.
 On Windows, when the application directory is not writable, Trajecta uses

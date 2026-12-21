@@ -2,24 +2,21 @@
 
 #include "orbital_core/Ephemeris.h"
 #include "orbital_core/IEphemerisSource.h"
+#include "orbital_core/RelativeState.h"
 
 #include <cstddef>
 #include <optional>
 
 namespace orbital_core {
 	// Geometric states at one epoch; no observational light-time correction.
-	// Rotating axes: x away from the Sun, z along the planet's orbital momentum.
-	struct RelativeMotionSample {
+	// Rotating axes: x away from the primary, z along the center's orbital momentum.
+	struct RelativeMotionSample : RelativeState {
 		double mjdTdb{};
-		Vec3D positionAu;
-		Vec3D velocityAuPerDay;
 		Vec3D rotatingPositionAu;
 		Vec3D moonPositionAu;
 		Vec3D rotatingMoonPositionAu;
 		Vec3D sunDirection;
-		double distanceAu{};
-		double hillRadiusAu{};
-		double specificEnergyAu2PerDay2{};
+		Vec3D primaryDirection;
 		bool hasMoon{};
 	};
 

@@ -129,10 +129,14 @@ after `±` is the local linear 3σ estimate of the time uncertainty.
 | --- | --- |
 | Date/Time (TDB) | Time of nominal closest approach, with its estimated time uncertainty when available. |
 | Body | Planet or Moon involved in the encounter. |
-| Nominal distance | Closest distance along the nominal trajectory, measured from the body's centre. |
+| Nominal distance | Closest distance along the nominal trajectory from the body's ephemeris origin, not its surface. |
 | Minimum / Maximum distance | Local linear 3σ distance bounds derived from the encounter uncertainty ellipse. |
 | V-relative | Relative speed at nominal closest approach. |
 | V-infinity | Nominal hyperbolic excess speed, when defined. |
+
+The search covers the eight planets and the Moon. Earth and the Moon have
+separate centres. For Mars, Jupiter, Saturn, Uranus and Neptune, the origin is the
+[system barycentre](../reference/dynamics/#orbit-centre-and-binding).
 
 The distance bounds use the 3σ B-plane ellipse and nominal encounter energy;
 they are not simply the nominal distance plus or minus three standard

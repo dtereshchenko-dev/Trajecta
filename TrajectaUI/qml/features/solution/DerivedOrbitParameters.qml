@@ -9,13 +9,16 @@ ColumnLayout {
     objectName: "derived-orbit-parameters"
     required property OrbitModel orbit
     property bool hasSigmas: false
+    property var relativeRows: []
     spacing: 12
     SectionHeading { title: qsTr("Derived quantities"); Layout.fillWidth: true }
     ParameterTable {
         Layout.fillWidth: true
         rowPrefix: "derived"
         showSigma: true
-        rows: [
+        rows: root.relativeRows.length ? root.relativeRows.filter(row => Number.isFinite(row.value)).map(row => ({
+            label: row.label, value: UI.fullPrecision(row.value), sigma: UI.sigma(row.sigma), unit: row.unit
+        })) : [
             {label: "q", value: root.orbit.perigee, sigma: root.orbit.sigmaQ, unit: "AU", digits: 10},
             {label: "Q", value: root.orbit.eccentricity < 1 ? root.orbit.apogee : NaN, sigma: root.orbit.sigmaApogee, unit: "AU", digits: 10},
             {label: "1/a", value: root.orbit.reciprocalSemiMajorAxis, sigma: root.orbit.sigmaReciprocalSemiMajorAxis, unit: "1/AU", digits: 10},

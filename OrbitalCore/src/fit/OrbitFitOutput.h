@@ -15,7 +15,7 @@ namespace orbital_core::fit {
 	class OrbitFitOutput {
 	   public:
 		OrbitFitOutput(const OrbitFitModel& model, const OrbitFitProblem& problem, const OrbitOptimizerConfig& config)
-		    : model_(model), problem_(problem), config_(config), uncertainty_(model, problem, config.outputEpochTdb)
+		    : model_(model), problem_(problem), config_(config), uncertainty_(model, problem)
 		{
 		}
 
@@ -36,11 +36,10 @@ namespace orbital_core::fit {
 	   private:
 		// Match Residuals::rms units and summation order without constructing report rows.
 		double reportRms(std::span<const double> rawResiduals) const;
-		void populateUncertainty(FitResult& result, const std::vector<double>& params,
-		                         const std::vector<double>& rawResiduals, std::stop_token cancel) const;
+		void populateUncertainty(FitResult& result, const std::vector<double>& params, const FitCovariance& fitCov,
+		                         const OrbitFitModel::OutputTransport& output, std::stop_token cancel) const;
 		Residuals populateResidualsFromRaw(const std::vector<double>& rawResiduals,
 		                                   const std::vector<double>& params) const;
-		Orbit_p propagateToTargetEpoch(const std::vector<double>& params, const Orbit& fitOrbit) const;
 
 		const OrbitFitModel& model_;
 		const OrbitFitProblem& problem_;

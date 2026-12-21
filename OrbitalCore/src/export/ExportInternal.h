@@ -4,6 +4,7 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <utility>
 
 namespace orbital_core::export_detail {
 	struct SolutionSnapshot {
@@ -15,11 +16,12 @@ namespace orbital_core::export_detail {
 	ExportReport saveBatch(const std::filesystem::path& destination,
 	                       const std::function<void(SolutionSnapshot&, ExportReport&)>& write);
 
-	// Photometry is shared by the reports in one save, never by successive fits.
+	// One set of projections and photometry per solution, including standalone exports.
 	class ExportSession {
 	   public:
-		ExportSession(const ExportContext& context, const std::filesystem::path& directory, ExportReport& report)
-		    : context(context), directory(directory), report(report)
+		ExportSession(const ExportContext& context, const std::filesystem::path& directory, ExportReport& report,
+		              std::shared_ptr<const OrbitProjections> projections = {})
+		    : context(context), directory(directory), report(report), projections_(std::move(projections))
 		{
 		}
 
@@ -27,11 +29,16 @@ namespace orbital_core::export_detail {
 		const std::filesystem::path& directory;
 		ExportReport& report;
 
+		[[nodiscard]] const OrbitProjections& projections();
+		[[nodiscard]] const OrbitProjection& cartesian();
+		[[nodiscard]] const OrbitProjection& classical();
+		[[nodiscard]] const OrbitProjection& equinoctial();
 		[[nodiscard]] const photometry::Solution& asteroid();
 		[[nodiscard]] const photometry::CometSolution& comet();
 		[[nodiscard]] std::optional<double> absoluteMagnitude();
 
 	   private:
+		std::shared_ptr<const OrbitProjections> projections_;
 		std::optional<photometry::Solution> asteroid_;
 		std::optional<photometry::CometSolution> comet_;
 	};
@@ -40,6 +47,8 @@ namespace orbital_core::export_detail {
 	[[nodiscard]] std::ofstream openTextFile(const std::filesystem::path& file);
 	[[nodiscard]] std::string readableNumber(double value);
 	void writeSolutionSnapshot(const FitPipelineResult& result, SolutionSnapshot& snapshot, ExportReport& report);
+	void writePlanetocentricReport(ExportSession& session, SolutionSnapshot& snapshot, const OrbitView* view);
+	void writeCovarianceHeader(std::ostream& os, const FitResult& fit, bool available);
 	void writeOefElements(ExportSession& session);
 	void writeCartesianOef(ExportSession& session);
 	void writeReadableElements(ExportSession& session);
@@ -57,11 +66,8 @@ namespace orbital_core::export_detail {
 	};
 
 	[[nodiscard]] std::optional<EarthOrbitUsefulData> earthOrbitUsefulData(const Orbit& orbit) noexcept;
-	[[nodiscard]] FitParameterCovariance physicalCovarianceForExport(const FitResult& fit);
-	void scaleAngleCoordinatesToDegrees(Eigen::VectorXd& value, Eigen::MatrixXd* cov, int firstAngle, int lastAngle);
-	[[nodiscard]] std::optional<Eigen::MatrixXd> equinoctialCovarianceRadians(const Orbit& orbit,
-	                                                                          const FitParameterCovariance& physicalCov,
-	                                                                          const NonGravModel& ng);
+	void writeReadableMatrix(std::ostream& os, const Eigen::MatrixXd& matrix, const std::vector<std::string>& names,
+	                         const char* title);
 	[[nodiscard]] std::optional<Eigen::MatrixXd> inverseCovariance(const Eigen::MatrixXd& cov, OrbitFileFormat format);
 
 	template <class Matrix>
@@ -81,11 +87,5 @@ namespace orbital_core::export_detail {
 		}
 		return any;
 	}
-
-	[[nodiscard]] inline const Orbit_p& exportStateOrbit(const FitResult& fit)
-	{
-		return fit.fitEpochOrbit ? fit.fitEpochOrbit : fit.orbit;
-	}
-
 
 }  // namespace orbital_core::export_detail

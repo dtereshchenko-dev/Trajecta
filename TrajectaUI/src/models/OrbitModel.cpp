@@ -1,5 +1,7 @@
 #include "OrbitModel.h"
 
+#include "orbital_core/FitPipeline.h"
+#include "orbital_core/OrbitProjections.h"
 #include "orbital_core/Types.h"
 
 namespace {
@@ -82,10 +84,10 @@ OrbitModel::OrbitModel(QObject* parent) : QObject(parent) {}
 
 OrbitModel::~OrbitModel() = default;
 
-void OrbitModel::setFromFit(const Orbit_p& orbit, const orbital_core::uncertainty::DerivedSigmas& derivedSigmas,
-                            bool hasDerivedSigmas, orbital_core::OrbitalClass orbitalClass,
-                            orbital_core::CometOrbitClasses cometClasses)
+void OrbitModel::setFromFit(const orbital_core::FitPipelineResult& result,
+                            const orbital_core::OrbitProjections& projections)
 {
+	const auto& orbit = result.fit.orbit;
 	if (!orbit) {
 		clear();
 		return;
@@ -94,37 +96,60 @@ void OrbitModel::setFromFit(const Orbit_p& orbit, const orbital_core::uncertaint
 	using namespace Convertors;
 
 	m_orbitType = QString::fromStdString(orbit->getTypeString());
-	m_orbitalClass = classLabel(orbitalClass);
+	m_orbitalClass = classLabel(result.orbitalClass());
+	const auto cometClasses = result.cometClasses();
 	m_orbitalClasses.clear();
 	m_orbitalClasses.append(m_orbitalClass.isEmpty() ? m_orbitType : m_orbitalClass);
 	for (const auto& label : {periodLabel(cometClasses.period), tisserandLabel(cometClasses.tisserand)}) {
 		if (!label.isEmpty())
 			m_orbitalClasses.append(label);
 	}
-	m_e = orbit->getExcentricity();
+	const auto& elements = projections.classical;
+	const auto& uncertainty = result.fit.uncertainty;
+	const auto& derivedSigmas = uncertainty.derivedSigmas;
+	const bool hasDerivedSigmas = uncertainty.hasElementCovariance || uncertainty.cometaryElementCovariance.has_value();
+	const auto value = [&](int index, double fallback) {
+		return elements.available() ? elements.values(index) : fallback;
+	};
+	const auto sigma = [&](int index, double fallback) {
+		return elements.hasCovariance() ? elements.sigmas(index) : fallback;
+	};
+
+	m_e = value(1, orbit->getExcentricity());
+	m_i = value(2, radiansToDegrees(orbit->getInclination()));
+	m_node = value(3, radiansToDegrees(orbit->getLongitudeOfAscendingNode()));
+	m_w = value(4, radiansToDegrees(orbit->getArgumentOfPericentre()));
+	m_sigmaE = sigma(1, orbit->getSigmaExcentricity());
+	m_sigmaI = sigma(2, radiansToDegrees(orbit->getSigmaInclination()));
+	m_sigmaNode = sigma(3, radiansToDegrees(orbit->getSigmaLongitudeOfAscendingNode()));
+	m_sigmaW = sigma(4, radiansToDegrees(orbit->getSigmaArgumentOfPericentre()));
+
 	m_a = orbit->getSemiMajorAxis();
 	m_q = orbit->getPerigee();
-	m_i = radiansToDegrees(orbit->getInclination());
-	m_node = radiansToDegrees(orbit->getLongitudeOfAscendingNode());
-	m_w = radiansToDegrees(orbit->getArgumentOfPericentre());
 	m_nu = radiansToDegrees(orbit->getTrueAnomaly());
 	m_M = radiansToDegrees(orbit->getMeanAnomaly());
-	m_epoch = orbit->getEpoch();
+	m_sigmaA = orbit->getSigmaSemiMajorAxis();
+	m_sigmaQ = orbit->getSigmaPerigee();
+	m_sigmaNu = radiansToDegrees(orbit->getSigmaTrueAnomaly());
+	m_sigmaM = hasDerivedSigmas ? radiansToDegrees(derivedSigmas.sigma_M) : 0.0;
+	if (projections.cometary) {
+		m_q = value(0, m_q);
+		if (orbit->getType() == OrbitType::Elliptical)
+			m_nu = value(5, m_nu);
+		m_sigmaQ = sigma(0, m_sigmaQ);
+		m_sigmaNu = sigma(5, m_sigmaNu);
+	} else {
+		m_a = value(0, m_a);
+		m_M = value(5, m_M);
+		m_sigmaA = sigma(0, m_sigmaA);
+		m_sigmaM = sigma(5, m_sigmaM);
+	}
 
+	m_epoch = orbit->getEpoch();
 	m_Q = orbit->getApogee();
 	m_n = radiansToDegrees(orbit->getMeanMotion());
 	m_period = orbit->getOrbitalPeriod();
 	m_invA = orbit->getReciprocalSemiMajorAxis();
-
-	m_sigmaE = orbit->getSigmaExcentricity();
-	m_sigmaA = orbit->getSigmaSemiMajorAxis();
-	m_sigmaI = radiansToDegrees(orbit->getSigmaInclination());
-	m_sigmaNode = radiansToDegrees(orbit->getSigmaLongitudeOfAscendingNode());
-	m_sigmaW = radiansToDegrees(orbit->getSigmaArgumentOfPericentre());
-	m_sigmaNu = radiansToDegrees(orbit->getSigmaTrueAnomaly());
-	m_sigmaQ = orbit->getSigmaPerigee();
-
-	m_sigmaM = hasDerivedSigmas ? radiansToDegrees(derivedSigmas.sigma_M) : 0.0;
 	m_sigmaPeriod = hasDerivedSigmas ? derivedSigmas.sigma_P : 0.0;
 	m_sigmaApogee = hasDerivedSigmas ? derivedSigmas.sigma_Q : 0.0;
 	m_sigmaInvA = hasDerivedSigmas ? derivedSigmas.sigma_inv_a : 0.0;

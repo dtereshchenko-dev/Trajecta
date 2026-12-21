@@ -2848,6 +2848,21 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model.epochDisplayScale(), QString("TDB"));
 		model.setPosition(1);
 		QVERIFY(model.epochDisplay().startsWith("1965-04-04"));
+		QSignalSpy sceneChanges(&model, &OrbitSceneModel::changed);
+		model.relative()->openCenter(EphemerisPlanet::Moon);
+		QVERIFY(!sceneChanges.isEmpty());
+		QVERIFY(!model.canAnimate());
+		QCOMPARE(model.position(), 0.0);
+		QVERIFY(!model.relative()->relativeAvailable());
+		QVERIFY(!model.relative()->relativeBusy());
+		QVERIFY(model.relative()->relativeCaptures().isEmpty());
+		const int moon = model.relative()->relativePlanets().indexOf("Moon");
+		QCOMPARE(model.relative()->relativePlanetIndex(), moon);
+		model.relative()->calculateRelative("2023-02-25", "2023-02-26", moon, 0.25);
+		QTRY_VERIFY_WITH_TIMEOUT(!model.relative()->relativeBusy(), 10000);
+		QVERIFY2(model.relative()->relativeAvailable(), qPrintable(model.relative()->relativeError()));
+		QVERIFY(model.relative()->lunarFrame());
+		QVERIFY(model.relative()->dynamics().value("hillRadiusKm").toDouble() > 0);
 	}
 
 	void relativeMotionRejectsExcessiveSampling()
@@ -2968,7 +2983,7 @@ class TestWorkspace : public QObject {
 		QVERIFY(l1);
 		QVERIFY(l2);
 		const auto lagrangeAligned = [&]() {
-			const auto expected = sceneModel->relative()->relativeSunDirection() *
+			const auto expected = sceneModel->relative()->relativePrimaryDirection() *
 			                      static_cast<float>(sceneModel->relative()->relativeHillRadius());
 			return (l1->property("position").value<QVector3D>() - expected).length() < 1e-7f &&
 			       (l2->property("position").value<QVector3D>() + expected).length() < 1e-7f;
@@ -2982,7 +2997,7 @@ class TestWorkspace : public QObject {
 		auto* sunArrow = scene->findChild<QObject*>("relative-sun-arrow");
 		QVERIFY(sunArrow);
 		const auto arrowAligned = [&]() {
-			const auto direction = sceneModel->relative()->relativeSunDirection().normalized();
+			const auto direction = sceneModel->relative()->relativePrimaryDirection().normalized();
 			const auto rotation = sunArrow->property("rotation").value<QQuaternion>();
 			return (rotation.rotatedVector(QVector3D(0, 1, 0)) - direction).length() < 1e-5f;
 		};
@@ -2999,7 +3014,7 @@ class TestWorkspace : public QObject {
 			const auto points = rings->property("points").toList();
 			if (points.size() != 256)
 				return false;
-			const auto direction = sceneModel->relative()->relativeSunDirection().normalized();
+			const auto direction = sceneModel->relative()->relativePrimaryDirection().normalized();
 			const auto radius = static_cast<float>(sceneModel->relative()->relativeHillRadius());
 			for (int i = 0; i < points.size(); ++i) {
 				const auto center = direction * (i < 128 ? -radius : radius);
@@ -3790,7 +3805,8 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model.epochMjd(), QString("60000.000000000"));
 		QCOMPARE(model.stateVector().size(), 6);
 		auto physicalState = fixture();
-		physicalState.fit.orbit->setV({1, 2, 3});
+		physicalState.fit.fitEpochOrbit->setEpochMjd(59990);
+		physicalState.fit.fitEpochOrbit->setV({1, 2, 3});
 		model.publish(physicalState, "saved");
 		QCOMPARE(model.stateVector()[3].toDouble(), Constants::GAUSS_K);
 		QScatterSeries series;
@@ -4169,7 +4185,6 @@ class TestWorkspace : public QObject {
 	void equinoctialValuesAndCovarianceEpoch()
 	{
 		namespace equ = orbital_core::hazard::equinoctial;
-		namespace cot = orbital_core::cometary;
 		auto result = fixture();
 		const auto& orbit = *result.fit.orbit;
 		const auto r = orbit.getR(), v = orbit.getV() * Constants::GAUSS_K;
@@ -4185,6 +4200,7 @@ class TestWorkspace : public QObject {
 		uncertainty.cartesianStateCovariance = (toState * expected * toState.transpose()).eval();
 		uncertainty.cartesianStateCovarianceFormal = uncertainty.cartesianStateCovariance;
 		const auto originalStateCovariance = uncertainty.cartesianStateCovariance;
+		uncertainty.fitParameterCovariance = originalStateCovariance;
 		SolutionViewModel model;
 		auto verifyRows = [&] {
 			const auto rows = model.equinoctialElements();
@@ -4205,43 +4221,27 @@ class TestWorkspace : public QObject {
 		for (int i = 0; i < 6; ++i)
 			QCOMPARE(stateSigmas[i].toDouble(), std::sqrt(originalStateCovariance(i, i)));
 
-		const auto conventional = cot::fromCartesian(state).value();
-		const auto cotJacobian = cot::cartesianToElementsJacobian(conventional).value();
-		const equ::Matrix6 cotCovariance = cotJacobian * uncertainty.cartesianStateCovariance * cotJacobian.transpose();
-		equ::Matrix6 toKeplerian = equ::Matrix6::Identity();
-		toKeplerian(0, 0) = 1.0 / (1.0 - orbit.getExcentricity());
-		toKeplerian(0, 1) = orbit.getPerigee() / std::pow(1.0 - orbit.getExcentricity(), 2);
-		uncertainty.elementCovariance = (toKeplerian * cotCovariance * toKeplerian.transpose()).eval();
 		uncertainty.hasElementCovariance = true;
 		uncertainty.derivedSigmas.sigma_Q = 0.04;
 		uncertainty.derivedSigmas.sigma_inv_a = 0.005;
 		uncertainty.derivedSigmas.sigma_n = 0.0002;
 		result.fit.fitEpochOrbit->setEpoch(orbit.getEpoch() - 10);
 		uncertainty.cartesianStateCovariance *= 1e6;
+		uncertainty.fitParameterCovariance = uncertainty.cartesianStateCovariance;
 		QVERIFY(model.publish(result, "equ"));
-		verifyRows();
+		for (const auto& row : model.equinoctialElements())
+			QVERIFY(std::isnan(row.toMap()["sigma"].toDouble()));
+		QCOMPARE(model.fitEpochMjd(), QString("59990.000000000"));
 		QCOMPARE(model.orbit()->sigmaApogee(), 0.04);
 		QCOMPARE(model.orbit()->sigmaReciprocalSemiMajorAxis(), 0.005);
 		QCOMPARE(model.orbit()->sigmaMeanMotion(), Convertors::radiansToDegrees(0.0002));
-		for (const auto& sigma : model.stateVectorSigmas())
-			QVERIFY(std::isnan(sigma.toDouble()));
-		uncertainty.outputStateCovariance = originalStateCovariance;
-		uncertainty.outputStateCovarianceEpochJdTdb = orbit.getEpoch();
-		QVERIFY(model.publish(result, "equ"));
-		for (int i = 0; i < 6; ++i)
-			QCOMPARE(model.stateVectorSigmas()[i].toDouble(), std::sqrt(originalStateCovariance(i, i)));
-		uncertainty.outputStateCovarianceEpochJdTdb -= 1;
-		QVERIFY(model.publish(result, "equ"));
-		for (const auto& sigma : model.stateVectorSigmas())
-			QVERIFY(std::isnan(sigma.toDouble()));
-
-		uncertainty.hasElementCovariance = false;
-		uncertainty.cometaryElementCovariance.emplace();
-		uncertainty.cometaryElementCovariance->covariance = cotCovariance;
-		uncertainty.cometaryElementCovariance->epochJdTdb = orbit.getEpoch();
+		uncertainty.outputCovariance = {orbit.epochMjd(), originalStateCovariance};
 		QVERIFY(model.publish(result, "equ"));
 		verifyRows();
-		uncertainty.cometaryElementCovariance->epochJdTdb -= 1;
+		for (int i = 0; i < 6; ++i)
+			QCOMPARE(model.stateVectorSigmas()[i].toDouble(), std::sqrt(uncertainty.cartesianStateCovariance(i, i)));
+		uncertainty.outputCovariance.epochMjdTdb -= 1;
+
 		QVERIFY(model.publish(result, "equ"));
 		for (const auto& row : model.equinoctialElements())
 			QVERIFY(std::isnan(row.toMap()["sigma"].toDouble()));
@@ -4279,6 +4279,43 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model.rowCount(), 2);
 		model.setResult(fixture());
 		QCOMPARE(model.selectedSourceRow(), -1);
+	}
+
+	void switchingOrbitCenterKeepsFitAndUpdatesReport()
+	{
+		DE440Source de;
+		if (!de.isAvailable())
+			QSKIP("DE440 unavailable");
+		auto* previous = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([previous] { setDefaultEphemerisSource(previous); });
+		setDefaultEphemerisSource(&de);
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		auto result = fixture();
+		result.fit.orbit->setEpochMjd(60010.5);
+		auto context = orbital_core::ExportContext::fromFit(result);
+		context.rootDirectory = directory.path().toStdWString();
+		const auto report = orbital_core::Exporter::save(context, {orbital_core::ExportProduct::StateVectors});
+		const auto relative = report.directory / "orbit_planetocentric.txt";
+		SolutionViewModel model;
+		QVERIFY(model.publish(result, QString::fromStdWString(report.directory.wstring())));
+		const auto original = model.stateVector();
+		QVERIFY(!std::filesystem::exists(relative));
+		const int index = model.orbitCenters().indexOf("Jupiter");
+		QVERIFY(index > 0);
+		model.selectCenter(index);
+		QCOMPARE(model.centerIndex(), index);
+		QVERIFY(std::filesystem::exists(relative));
+		QCOMPARE(model.stateVector(), original);
+
+		model.openRelativeMotion();
+		const auto* motion = model.scene()->relative();
+		QCOMPARE(motion->relativePlanetIndex(), motion->relativePlanets().indexOf("Jupiter"));
+		QVERIFY(!motion->relativeBusy() && !motion->relativeAvailable());
+
+		model.selectCenter(0);
+		QVERIFY(model.relativeOrbit().isEmpty());
+		QVERIFY(!std::filesystem::exists(relative));
 	}
 
 	void equinoctialModeAvailability()
@@ -5061,7 +5098,7 @@ class TestWorkspace : public QObject {
 		auto result = fixture();
 		result.fit.uncertainty.fitParameterCovariance(0, 1) = -2e-9;
 		result.fit.uncertainty.fitParameterCovariance(1, 0) = -2e-9;
-		model.setResult(result.fit);
+		model.setResult(result.fit, orbital_core::makeOrbitView(result).heliocentric);
 		QCOMPARE(model.dimension(), 6);
 		QVERIFY(model.equinoctialAvailable());
 		QVERIFY(model.equinoctial());
@@ -5088,12 +5125,12 @@ class TestWorkspace : public QObject {
 		result.fit.finalNonGrav.setModel(NgModel::Yarkovsky);
 		result.fit.finalNonGrav.setEnabled(true);
 		result.fit.uncertainty.fitParameterCovariance = orbital_core::FitParameterCovariance::Identity(7, 7);
-		model.setResult(result.fit);
+		model.setResult(result.fit, orbital_core::makeOrbitView(result).heliocentric);
 		QCOMPARE(model.dimension(), 7);
 		QCOMPARE(model.headerData(6, Qt::Horizontal, Qt::DisplayRole).toString(), QString("A2"));
 		model.selectCell(0, 6);
 		QCOMPARE(model.selection()["columnUnit"].toString(), QStringLiteral("AU/day\u00b2"));
-		model.setResult({});
+		model.setResult({}, {});
 		QCOMPARE(model.dimension(), 0);
 		QVERIFY(model.epoch().isEmpty());
 		QVERIFY(model.selection().isEmpty());
@@ -5167,7 +5204,7 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model->selection()["rowLabel"].toString(), QString("DT"));
 		if (!captures.isEmpty())
 			QVERIFY(window->grabWindow().save(captures + "/covariance-nongrav.png"));
-		model->setResult({});
+		model->setResult({}, {});
 		QTest::qWait(60);
 		QVERIFY(model->selection().isEmpty());
 		window->close();

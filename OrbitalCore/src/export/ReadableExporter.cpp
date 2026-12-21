@@ -1,16 +1,10 @@
 #include "ExportInternal.h"
 #include "ReadableLayout.h"
-#include "OefCoordinates.h"
-#include "orbital_core/Constants.h"
-#include "orbital_core/CometaryCoordinates.h"
 #include "orbital_core/IEphemerisSource.h"
-#include "orbital_core/StateVectors.h"
 #include "orbital_core/TimeScale.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/hazard/PhaClassifier.h"
-#include "hazard/LovCoordinateChart.h"
 #include "hazard/CloseApproachKinematics.h"
-#include "orbital_core/uncertainty/CovarianceDiagnostics.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,6 +13,32 @@
 #include <stdexcept>
 
 namespace orbital_core::export_detail {
+	void writeCovarianceHeader(std::ostream& os, const FitResult& fit, bool available)
+	{
+		if (available)
+			os << "Covariance: objective-scaled; covariance objective scale: "
+			   << readableNumber(fit.uncertainty.covarianceObjectiveScale) << '\n';
+		else
+			os << "Covariance: unavailable\n";
+	}
+
+	void writeReadableMatrix(std::ostream& os, const Eigen::MatrixXd& matrix, const std::vector<std::string>& names,
+	                         const char* title)
+	{
+		os << std::scientific << std::setprecision(16) << title << "\n";
+		os << std::setw(16) << "";
+		for (const auto& name : names)
+			os << std::setw(26) << name;
+		os << '\n';
+		for (Eigen::Index row = 0; row < matrix.rows(); ++row) {
+			os << std::left << std::setw(16) << names.at(static_cast<std::size_t>(row)) << std::right;
+			for (Eigen::Index col = 0; col < matrix.cols(); ++col)
+				os << std::setw(26) << matrix(row, col);
+			os << '\n';
+		}
+		os << '\n';
+	}
+
 	namespace {
 		[[nodiscard]] const char* readableModelName(NgModel model)
 		{
@@ -62,16 +82,16 @@ namespace orbital_core::export_detail {
 			os.precision(precision);
 		}
 
-		void writeReadableHeader(std::ostream& os, ExportSession& session, const Orbit& orbit, std::string_view type)
+		void writeReadableHeader(std::ostream& os, ExportSession& session, const OrbitProjection& projection,
+		                         std::string_view type)
 		{
 			const auto& context = session.context;
 			const auto& fit = *context.fitResult;
 			os << "Format: " << readableOrbitFormatVersion << "\n\n"
 			   << context.objectName << " - " << type << " orbit\n"
-			   << "Epoch: MJD " << readableNumber(orbit.epochMjd()) << " TDB\n";
-			os << "Center: Sun; frame: ECLM J2000\n"
-			   << "Covariance: objective-scaled; covariance objective scale: "
-			   << readableNumber(fit.uncertainty.covarianceObjectiveScale) << '\n';
+			   << "Epoch: MJD " << readableNumber(projection.epochMjdTdb) << " TDB\n"
+			   << "Center: Sun; frame: ECLM J2000\n";
+			writeCovarianceHeader(os, fit, projection.hasCovariance());
 			if (fit.ephemerides) {
 				const auto& eph = *fit.ephemerides;
 				if (!eph.planetaryName.empty()) {
@@ -124,54 +144,37 @@ namespace orbital_core::export_detail {
 			os << '\n';
 		}
 
-		void writeReadableMatrix(std::ostream& os, const Eigen::MatrixXd& matrix, const std::vector<std::string>& names,
-		                         const char* title)
-		{
-			os << title << "\n";
-			os << std::setw(16) << "";
-			for (const auto& name : names)
-				os << std::setw(26) << name;
-			os << '\n';
-			for (Eigen::Index row = 0; row < matrix.rows(); ++row) {
-				os << std::left << std::setw(16) << names.at(static_cast<std::size_t>(row)) << std::right;
-				for (Eigen::Index col = 0; col < matrix.cols(); ++col)
-					os << std::setw(26) << matrix(row, col);
-				os << '\n';
-			}
-			os << '\n';
-		}
-
-		void writeReadableParameters(std::ostream& os, const Orbit& orbit, const Eigen::VectorXd& values,
-		                             const std::optional<Eigen::MatrixXd>& covariance,
+		void writeReadableParameters(std::ostream& os, const Orbit* elements, const OrbitProjection& projection,
 		                             const std::vector<std::string>& names, const std::vector<std::string>& units)
 		{
-			const bool hasCovariance = covariance && covariance->rows() == values.size() &&
-			                           covariance->cols() == values.size() && usableCovariance(*covariance);
+			const auto& values = projection.values;
+			const auto& covariance = projection.covariance;
+			const bool hasCovariance = projection.hasCovariance();
 			os << std::left << std::setw(18) << "Parameter" << std::right << std::setw(26) << "Value" << std::setw(26)
 			   << "1-sigma" << "  Unit\n";
 			for (Eigen::Index i = 0; i < values.size(); ++i) {
 				os << std::left << std::setw(18) << names.at(static_cast<std::size_t>(i)) << std::right << std::setw(26)
 				   << values(i);
-				if (hasCovariance && (*covariance)(i, i) >= 0.0)
-					os << std::setw(26) << std::sqrt((*covariance)(i, i));
+				if (hasCovariance && std::isfinite(projection.sigmas(i)))
+					os << std::setw(26) << projection.sigmas(i);
 				else
 					os << std::setw(26) << "unavailable";
 				os << "  " << units.at(static_cast<std::size_t>(i)) << '\n';
 			}
-			if (orbit.getExcentricity() > 0.0 && std::isfinite(orbit.getExcentricity()) &&
-			    orbit.getTimeOfPerihelion() > 0.0 && std::isfinite(orbit.getTimeOfPerihelion()))
-				os << "\nTp: MJD " << readableNumber(time::mjdFromJd(orbit.getTimeOfPerihelion()))
+			if (elements && elements->getExcentricity() > 0.0 && std::isfinite(elements->getExcentricity()) &&
+			    elements->getTimeOfPerihelion() > 0.0 && std::isfinite(elements->getTimeOfPerihelion()))
+				os << "\nTp: MJD " << readableNumber(time::mjdFromJd(elements->getTimeOfPerihelion()))
 				   << " TDB (osculating)\n";
 			if (!hasCovariance) {
-				os << "\nCovariance: unavailable\n";
+				os << '\n';
 				return;
 			}
 			os << "\nMatrix order and units:\n";
 			for (std::size_t i = 0; i < names.size(); ++i)
 				os << names[i] << " [" << units[i] << "]\n";
 			os << '\n';
-			writeReadableMatrix(os, *covariance, names, "Objective-scaled covariance matrix:");
-			if (const auto spectrum = uncertainty::covarianceSpectrum(*covariance)) {
+			writeReadableMatrix(os, covariance, names, "Objective-scaled covariance matrix:");
+			if (const auto& spectrum = projection.spectrum) {
 				os << "Covariance modes\n"
 				      "Modes and weak direction depend on the displayed parameters and units.\n"
 				   << std::left << std::setw(12) << "Mode" << std::right << std::setw(32)
@@ -190,13 +193,13 @@ namespace orbital_core::export_detail {
 					   << std::setw(26) << spectrum->weakDirection(i) << '\n';
 				os << '\n';
 			}
-			if (const auto inverse = inverseCovariance(*covariance, OrbitFileFormat::Readable))
+			if (const auto inverse = inverseCovariance(covariance, OrbitFileFormat::Readable))
 				writeReadableMatrix(os, *inverse, names, "Inverse of the objective-scaled covariance matrix:");
 			else
 				os << "Inverse of the objective-scaled covariance matrix: unavailable\n";
 		}
 
-		void writeReadableOrbit(ExportSession& session, const std::string& type)
+		void writeReadableOrbit(ExportSession& session, const std::string& type, const OrbitProjection& projection)
 		{
 			const auto& context = session.context;
 			const auto& fit = *context.fitResult;
@@ -205,61 +208,14 @@ namespace orbital_core::export_detail {
 			const auto file = session.directory / filename;
 			if (std::ranges::find(session.report.files, file) != session.report.files.end())
 				return;
-			const auto& state = exportStateOrbit(fit);
-			if (!state)
-				throw std::runtime_error("Cannot export a solution without an orbit");
-			const auto& orbit = *state;
-			Eigen::VectorXd values;
-			std::optional<Eigen::MatrixXd> cov;
-			const FitParameterCovariance physical = physicalCovarianceForExport(fit);
-			if (physical.rows() != static_cast<Eigen::Index>(names.size()))
-				throw std::invalid_argument("Covariance does not match the fitted parameter layout");
-			if (type == "cartesian") {
-				values.resize(6 + ng.numFitParams());
-				const auto r = orbit.getR();
-				const auto v = orbit.getV() * Constants::GAUSS_K;
-				values.head(6) << r.x, r.y, r.z, v.x, v.y, v.z;
-				for (int i = 0; i < ng.numFitParams(); ++i)
-					values(6 + i) = ng.fitParameterValue(i);
-				if (usableCovariance(physical))
-					cov = physical;
-			} else if (type == "equinoctial") {
-				const auto radians = hazard::equinoctialCoordinates(orbit, ng);
-				if (!radians)
-					throw std::runtime_error("Cannot export equinoctial elements");
-				values = *radians;
-				if (usableCovariance(physical))
-					cov = equinoctialCovarianceRadians(orbit, physical, ng);
-			} else if (type == "keplerian") {
-				const auto radians = hazard::keplerianCoordinates(orbit, ng);
-				if (!radians)
-					throw std::runtime_error("Cannot export Keplerian elements");
-				values = *radians;
-				if (usableCovariance(physical)) {
-					const auto jac = oef::physicalToKeplerianJacobian(values);
-					cov = (jac * physical * jac.transpose()).eval();
-					*cov = (0.5 * (*cov + cov->transpose())).eval();
-				}
-			} else {
-				const auto radians = hazard::cometaryCoordinates(orbit, ng);
-				if (!radians)
-					throw std::runtime_error("Cannot export cometary elements");
-				values = *radians;
-				if (usableCovariance(physical)) {
-					auto chart = hazard::makeCometaryLovChart(orbit, physical, ng);
-					if (chart.valid && usableCovariance(chart.coordinateCovariance))
-						cov = std::move(chart.coordinateCovariance);
-				}
-			}
-			if (type != "cartesian")
-				scaleAngleCoordinatesToDegrees(values, cov ? &*cov : nullptr, type == "equinoctial" ? 5 : 2, 5);
+			const auto& orbit = type == "cartesian" ? *fit.fitEpochOrbit : *fit.orbit;
 			auto os = openTextFile(file);
 			os.imbue(std::locale::classic());
 			os << std::scientific << std::setprecision(16);
-			writeReadableHeader(os, session, orbit, type);
+			writeReadableHeader(os, session, projection, type);
 			if (type == "keplerian" || type == "cometary")
 				os << "Elements are instantaneous osculating two-body values.\n\n";
-			writeReadableParameters(os, orbit, values, cov, names, units);
+			writeReadableParameters(os, type == "cartesian" ? nullptr : &orbit, projection, names, units);
 			if (type == "keplerian") {
 				const auto numberRow = [&](const char* label, double value, int digits, const char* unit) {
 					os << std::left << std::setw(40) << label << std::right << std::fixed << std::setprecision(digits)
@@ -310,17 +266,17 @@ namespace orbital_core::export_detail {
 
 	void writeReadableElements(ExportSession& session)
 	{
-		const auto& orbit = exportStateOrbit(*session.context.fitResult);
-		if (!orbit)
-			throw std::runtime_error("Cannot export a solution without an orbit");
-		if (cometary::usesCometaryElements(orbit->getExcentricity())) {
-			writeReadableOrbit(session, "cartesian");
-			writeReadableOrbit(session, "cometary");
+		if (session.projections().cometary) {
+			writeReadableCartesian(session);
+			writeReadableOrbit(session, "cometary", session.classical());
 		} else {
-			writeReadableOrbit(session, "equinoctial");
-			writeReadableOrbit(session, "keplerian");
+			writeReadableOrbit(session, "equinoctial", session.equinoctial());
+			writeReadableOrbit(session, "keplerian", session.classical());
 		}
 	}
 
-	void writeReadableCartesian(ExportSession& session) { writeReadableOrbit(session, "cartesian"); }
+	void writeReadableCartesian(ExportSession& session)
+	{
+		writeReadableOrbit(session, "cartesian", session.cartesian());
+	}
 }  // namespace orbital_core::export_detail

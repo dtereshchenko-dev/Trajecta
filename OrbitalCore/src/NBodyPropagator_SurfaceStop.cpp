@@ -281,8 +281,7 @@ NBodyPropagator::PropagationWithSurfaceStop NBodyPropagator::propagateUntilSurfa
 		return !crossing.has_value();
 	};
 
-	auto options = integrationOptions();
-	options.cancel = cancel;
+	const auto options = integrationOptions(cancel);
 	std::vector<IntegratedState> states(targetMjds.size());
 	const IntegrationReport report =
 	    m_integrator->integrateState(m_dynamics, ng, IntegratedState{R0, V0}, epochMjd, targetMjds,

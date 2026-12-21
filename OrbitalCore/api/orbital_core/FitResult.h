@@ -29,6 +29,20 @@ namespace orbital_core {
 	using StateCov6x6 = Eigen::Matrix<double, 6, 6, Eigen::DontAlign>;
 	using FitParameterCovariance = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::DontAlign>;
 
+	enum class SolutionEpoch { Fit, Output };
+
+	// Heliocentric ECLM J2000. The covariance belongs to this orbit's epoch,
+	// in [AU, AU/day, fitted non-grav] order. Empty means unavailable.
+	struct OrbitEstimate {
+		std::shared_ptr<const Orbit> orbit;
+		FitParameterCovariance covariance;
+	};
+
+	struct OutputCovariance {
+		double epochMjdTdb{std::numeric_limits<double>::quiet_NaN()};
+		FitParameterCovariance parameters;
+	};
+
 	// COT = (q [AU], e, i, Omega, omega, nu [rad]), heliocentric ecliptic.
 	// Distinct from ElementCov6x6: its first coordinate is NOT semi-major axis.
 	// Both matrices include all fitted non-grav contributions and cross terms.
@@ -70,10 +84,8 @@ namespace orbital_core {
 		// they must not substitute a linearized display-epoch covariance here.
 		StateCov6x6 cartesianStateCovariance{StateCov6x6::Zero()};
 		StateCov6x6 cartesianStateCovarianceFormal{StateCov6x6::Zero()};
-		// Objective-scaled Cartesian covariance transported to orbit's output epoch.
-		// Kept separate from the fit-epoch covariance used by samplers.
-		std::optional<StateCov6x6> outputStateCovariance;
-		double outputStateCovarianceEpochJdTdb{std::numeric_limits<double>::quiet_NaN()};
+		// Only needed for a distinct output epoch. Includes state/force cross terms.
+		OutputCovariance outputCovariance;
 		double covarianceObjectiveScale{1.0};
 
 		// Uncertainty due to fit-epoch orbit and fitted force-parameter covariance;
@@ -148,6 +160,9 @@ namespace orbital_core {
 		// after a σ-clip refit that warm-starts at the propagated
 		// orbit).
 		Orbit_p fitEpochOrbit;
+
+		// Use Fit for Cartesian archives and Output for all element projections.
+		[[nodiscard]] ORBITAL_CORE_API OrbitEstimate estimate(SolutionEpoch epoch) const;
 
 		// Residuals for the observations that actively participated in the
 		// final fit. UI RMS/cost and covariance diagnostics use this set.

@@ -22,10 +22,10 @@ are separate from the observation file; their status is shown in
 
 ## Where results are saved
 
-After a converged orbit fit, Trajecta creates a folder for the object under a
-dated `work` directory. The folder button in the top bar opens the current
-solution folder. Calculation pages also provide a folder button for the
-individual run.
+After a converged orbit fit, the desktop application and `TrajectaCLI` save
+the same set of solution files under `work/<date>/<object>/`. The CLI prints
+the directory after export. In the application, use the folder button in the
+top bar for the solution or the button on a calculation page for that run.
 
 On Windows, the exporter first tries `work` next to the executable. If it cannot
 write there, it uses `%LOCALAPPDATA%\Trajecta\work`. An installed application
@@ -46,38 +46,136 @@ earlier solution.
 
 ## Orbit solution
 
-The current solution and residual exports use **OrbFit-like OEF and RWO**
-formats. They were introduced to make cross-validation with OrbFit easier;
-they should not be assumed to support every OrbFit format variant. These
-exports are planned to move to JSON in a future release.
+`orbit_cartesian.txt` lists the fitted state. Use the element reports to
+compare osculating orbits at the output epoch and `residuals.txt` to review
+the measurements. The first line of each `orbit_*.txt` report and
+`residuals.txt` identifies the format. A blank line separates it from the
+title. For example:
 
-The standard fit export includes these files when the corresponding solution
-data are available:
+```text
+Format: v1.0
 
-| File | Contents |
+JMRD252 - keplerian orbit
+Epoch: MJD 59463 TDB
+Center: Sun; frame: ECLM J2000
+```
+
+### Heliocentric reports
+
+These reports use the mean ecliptic and equinox of J2000 (`ECLM J2000`).
+Distances are in AU, velocities in AU/day and angles in degrees. The epoch
+applies to both the parameters and their covariance.
+
+| File | Epoch | First six parameters, in order |
+| --- | --- | --- |
+| `orbit_cartesian.txt` | Fit | `x, y, z, vx, vy, vz` |
+| `orbit_keplerian.txt` | Output | `a, e, i, Omega, omega, M` |
+| `orbit_equinoctial.txt` | Output | `a, h, k, p, q, lambda` |
+| `orbit_cometary.txt` | Output | `q, e, i, Omega, omega, true_anomaly` |
+
+For heliocentric `e < 0.99` Trajecta writes Keplerian and equinoctial
+reports. For `e ≥ 0.99` it writes the cometary report instead. The Cartesian
+report is saved in either case. Equinoctial `lambda` is mean longitude and
+equinoctial `q` is dimensionless, unlike the perihelion distance `q` in the
+cometary report.
+
+The parameter table lists values, 1σ uncertainties and units. Element reports
+give the osculating perihelion time `Tp` in MJD TDB below the table when
+defined. The Keplerian report also lists derived quantities such as `q`,
+aphelion distance `Q`, period `P`, the Tisserand parameter relative to Jupiter
+`T_J`, Earth MOID and orbit quality `U` when available.
+
+For an elliptical heliocentric orbit, Trajecta computes the dimensionless
+Tisserand parameter from the semimajor axis `a`, eccentricity `e` and
+ecliptic inclination `i` at the output epoch:
+
+```text
+T_J = a_J / a + 2 cos(i) sqrt((a / a_J) (1 - e²))
+```
+
+Here `a_J` is fixed at 5.203363 AU. The calculation does not use Jupiter's
+instantaneous distance from the Sun.
+
+The header identifies the planetary ephemeris and distinguishes an asteroid
+kernel used by the fit from one merely loaded. It records the active
+non-gravitational model and which coefficients were fitted. Photometry
+includes asteroid `H` and `G` or the available comet magnitudes `M1`, `M2`,
+slopes `K1`, `K2` and nuclear phase coefficient. Photometric and orbital
+contributions to magnitude uncertainty are reported separately.
+
+### Covariance and precision
+
+Only fitted non-gravitational parameters extend the six orbital coordinates
+in the matrix. For example, fitting `A1` and `A2` gives an 8 × 8 covariance,
+including their cross-covariances with the orbit. `A1`, `A2` and `A3` use
+AU/day² and `DT` uses days, even in a planetocentric report.
+
+The matrix is **already objective-scaled**. The header gives the factor
+that was applied to the formal covariance. Read the rows and columns in
+the labelled order, using the product of their units. The inverse, when
+given, is the inverse of this scaled matrix. The covariance modes and
+weak direction depend on the chosen coordinates and units.
+See [Uncertainty](../uncertainty/#reading-the-matrix).
+
+`Covariance: unavailable` means that there is no usable matrix for that
+report. It does not imply zero uncertainty. The orbital parameters and
+matrix entries retain numerical precision; derived quantities, magnitudes
+and residuals are rounded for display.
+
+### Planetocentric report
+
+When [Center](../../orbit-determination/#choosing-the-orbit-centre) resolves
+to a body other than the Sun, `orbit_planetocentric.txt` accompanies the
+heliocentric reports. Its header gives the actual origin, `ECLM J2000` axes,
+`Selection: auto` or `Selection: manual` and `GM` in km³/s².
+
+| Section | Epoch | Contents |
+| --- | --- | --- |
+| Elements | Output | Classical and, when defined, equinoctial elements with their own covariances. Distances are in km, angles in degrees and periods in days. |
+| Planetocentric dynamics | Output | Two-body specific energy, binding status, Hill radius and distance in Hill radii. |
+| State vector at fit epoch | Fit | Relative position in km, velocity in km/s and Cartesian covariance. |
+
+Each matrix can be unavailable independently. For relative `e ≥ 0.99`, the
+classical matrix uses `q` and true anomaly instead of `a` and mean anomaly.
+Use the matrix labels: extra rows such as apoapsis distance and period are
+derived values, not fitted dimensions.
+
+Changing **Center** in the application updates just this report. Returning
+to the Sun removes it. Trajecta checks that the saved heliocentric solution
+still matches the displayed fit. Before replacing or removing an existing
+planetocentric report it also checks the format line and object title.
+If the check fails, the view can change while the file remains untouched.
+
+### Observations and residuals
+
+`residuals.txt` starts with the observation counts, convergence status,
+RMS values, weight profile and clipping results. The fixed-width optical
+table lists the submitted coordinates, precision, adopted uncertainties,
+biases, residuals, photometry and station. Date accuracy is in days.
+Angular residuals are in arcseconds, with right ascension projected as
+`Δα cos δ`. The final `A` and `M` flags refer to astrometry and photometry
+separately.
+
+An `S s` continuation gives the satellite observer's geocentric equatorial
+position in km (unit code `1`). An `O v` continuation gives the roving
+observer's longitude, latitude and height. Neither is another observation.
+Radar channels appear in a separate table as range (`R`, km) or range rate
+(`V`, km/day), with transmitting and receiving stations.
+
+### Accompanying files
+
+| File | Purpose |
 | --- | --- |
-| `orbit_cartesian_oef.txt` | Cartesian state in OEF format, with available covariance and fitted parameters. |
-| `orbit_equinoctial_oef.txt` | Equinoctial orbital elements and available uncertainty information. |
-| `orbit_keplerian_oef.txt` | Keplerian orbital elements and available derived quantities. |
-| `orbit_cometary_oef.txt` | Cometary elements for a solution using the cometary representation. |
-| `weighted_residuals_rwo.txt` | Observation records and weighted residual information in RWO format. |
-| `Trajecta.ini` | Snapshot of effective fit settings, excluding interface preferences and recent file paths. |
+| Original observation filename | Unmodified copy of the input, including observations excluded from the fit. Use this file to refit. |
+| `Trajecta.ini` | Effective fit settings, solution format and ephemeris details. |
+| `gaia_fpr.json` | Gaia FPR response when these measurements were added. Keep it with the observations and `Trajecta.ini`. |
+| `initial_orbit.json` | Supplied starting state converted to heliocentric `ECLM J2000`. This is not the fitted orbit. |
+| `fit_summary.txt` | Additional summary when a nominal Earth entry or an error in that calculation is available. |
 
-When a supplied initial state was used, `initial_orbit.json` is also written
-to the solution folder in heliocentric ecliptic J2000 coordinates. It is a
-starting state, not the fitted orbit. An automatic solve removes any copy left
-by an earlier solution in the same folder.
-
-The element files produced depend on the solution representation. A
-`fit_summary.txt` is also written when a nominal Earth entry or its calculation
-error is available. The core exporter can additionally write a
-`covariance.txt` with formal and scaled matrices, but that file is not part of
-the standard automatic fit export.
-
-OEF files include an epoch and coordinate representation; use those fields
-when comparing solutions. The covariance matrix view in the application is at
-the fit epoch, which can differ from the displayed element epoch. See
-[Uncertainty](../uncertainty/) for the distinction.
+An automatic initial-orbit search does not produce `initial_orbit.json`.
+To supply a starting vector for another fit, follow the
+[initial-state naming convention](../../orbit-determination/#optional-initial-state).
+The optional Core export `covariance.txt` is not part of the automatic set.
 
 ## Ephemerides and close approaches
 
@@ -115,13 +213,3 @@ are produced, their files and HTML view are under `results/maps`.
 
 For the fields in the orbital and atmospheric handoff archives, see the
 [Monte Carlo archive reference](../mc-archive/).
-
-## Reusing results
-
-The core has an OEF reader for supported orbital elements, covariance and
-non-gravitational data. Atmospheric MC can also use a suitable saved Earth
-entry archive from orbital MC. Keep the archive and its accompanying files
-together when moving them.
-
-These readers do not restore a complete editable project with its observations,
-settings and previous runs. Full project restoration is a separate feature.

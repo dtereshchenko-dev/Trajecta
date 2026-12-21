@@ -256,16 +256,14 @@ void DataSourcesModel::refresh()
 		return;
 	}
 	m_running = true;
-	const auto path = Sb441Download::installedPath().toUtf8();
-	const auto installed = std::filesystem::path(std::u8string(path.begin(), path.end()));
-	m_watcher.setFuture(QtConcurrent::run([installed] { return orbital_core::inspectRuntimeData(installed); }));
+	m_watcher.setFuture(QtConcurrent::run(orbital_core::inspectRuntimeData));
 	emit changed();
 }
 
 void DataSourcesModel::updateWatchPaths()
 {
 	const QDir base(QString::fromStdWString(getExecutableDir().wstring()));
-	const auto downloaded = QFileInfo(Sb441Download::installedPath()).absolutePath();
+	const auto ephemerides = QString::fromStdWString(orbital_core::ephemerisDataDirectory().wstring());
 	const auto observatories = QString::fromStdWString(orbital_core::observatoryDataDirectory().wstring());
 	const QStringList directories{base.absolutePath(),
 	                              base.filePath("earth_orientation"),
@@ -273,7 +271,7 @@ void DataSourcesModel::updateWatchPaths()
 	                              base.filePath("debias"),
 	                              base.filePath("debias_fcct14"),
 	                              base.filePath("debias_2018"),
-	                              downloaded,
+	                              ephemerides,
 	                              observatories,
 	                              QString::fromStdWString(orbital_core::earthPckDataDirectory().wstring())};
 	QStringList wantedDirectories;

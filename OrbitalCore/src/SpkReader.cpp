@@ -429,16 +429,13 @@ struct SpkReader::Impl {
 
 SpkReader::SpkReader() : d(std::make_unique<Impl>())
 {
-	static const char* candidates[] = {"sb441-n16.bsp", "sb441-n343.bsp"};
-
-	for (const auto& directory : {orbital_core::ephemerisDataDirectory(), getExecutableDir()}) {
-		if (directory.empty())
-			continue;
-		for (const char* fn : candidates) {
-			const auto utf8 = (directory / fn).u8string();
-			if (d->open(std::string(utf8.begin(), utf8.end())))
-				return;
-		}
+	const auto directory = orbital_core::ephemerisDataDirectory();
+	if (directory.empty())
+		return;
+	for (const auto* name : {orbital_core::sb441File, "sb441-n343.bsp"}) {
+		const auto utf8 = (directory / name).u8string();
+		if (d->open(std::string(utf8.begin(), utf8.end())))
+			return;
 	}
 }
 

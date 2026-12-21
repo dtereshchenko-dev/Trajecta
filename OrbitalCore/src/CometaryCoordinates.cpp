@@ -37,16 +37,17 @@ namespace orbital_core::cometary {
 	{
 		if (!state.allFinite())
 			return std::nullopt;
-		const Eigen::Vector3d r = state.head<3>(), v = state.tail<3>();
+		alignas(EIGEN_MAX_ALIGN_BYTES) const Eigen::Vector3d r = state.head<3>();
+		const Eigen::Vector3d v = state.tail<3>();
 		const double radius = r.stableNorm();
-		const Eigen::Vector3d angular = r.cross(v);
+		alignas(EIGEN_MAX_ALIGN_BYTES) const Eigen::Vector3d angular = r.cross(v);
 		const double angularNorm = angular.stableNorm();
 		if (!(radius > 0.0) || !std::isfinite(radius) || !(angularNorm > 0.0) || !std::isfinite(angularNorm))
 			return std::nullopt;
 
 		const Eigen::Vector3d radial = r / radius;
 		const Eigen::Vector3d normal = angular / angularNorm;
-		const Eigen::Vector3d eccentricity = v.cross(angular) / mu - radial;
+		alignas(EIGEN_MAX_ALIGN_BYTES) const Eigen::Vector3d eccentricity = v.cross(angular) / mu - radial;
 		const double e = eccentricity.stableNorm();
 		const double sinInclination = std::hypot(normal.x(), normal.y());
 		if (!eccentricity.allFinite() || !std::isfinite(e) || !(e > angularTolerance))

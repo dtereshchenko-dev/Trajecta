@@ -23,7 +23,7 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             spacing: 16
-            CustomText { text: qsTr("Solution covariance"); font.pixelSize: 17; font.weight: Font.DemiBold; Layout.fillWidth: true }
+            CustomText { text: qsTr("Heliocentric solution covariance"); font.pixelSize: 17; font.weight: Font.DemiBold; Layout.fillWidth: true }
             CustomSegmentedControl {
                 objectName: "covariance-mode"
                 options: [qsTr("Correlation"), qsTr("COV")]

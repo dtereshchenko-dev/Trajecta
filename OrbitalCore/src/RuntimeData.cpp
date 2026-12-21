@@ -81,7 +81,7 @@ namespace orbital_core {
 		return source && source->isAvailable();
 	}
 
-	std::vector<RuntimeDataEntry> inspectRuntimeData(const std::filesystem::path& downloadedAsteroidFile)
+	std::vector<RuntimeDataEntry> inspectRuntimeData()
 	{
 		const auto base = getExecutableDir();
 		std::vector<RuntimeDataEntry> entries;
@@ -108,7 +108,8 @@ namespace orbital_core {
 			} else
 				e.error = "Planetary ephemeris not connected";
 		});
-		inspect("asteroids", base / "sb441-n16.bsp", [&](auto& e) {
+		const auto ephemerides = ephemerisDataDirectory();
+		inspect("asteroids", ephemerides.empty() ? std::filesystem::path{} : ephemerides / sb441File, [](auto& e) {
 			const auto* source = getDefaultAsteroidSource();
 			e.active = asteroidEphemerisAvailable();
 			e.valid = e.active;
@@ -116,8 +117,7 @@ namespace orbital_core {
 				const auto path = source->sourcePath();
 				e.path = std::filesystem::path(std::u8string(path.begin(), path.end()));
 				e.records = source->targetIds().size();
-			} else if (!downloadedAsteroidFile.empty() && std::filesystem::is_regular_file(downloadedAsteroidFile)) {
-				e.path = downloadedAsteroidFile;
+			} else if (std::filesystem::is_regular_file(e.path)) {
 				const auto utf8 = e.path.u8string();
 				const SpkReader downloaded(std::string(utf8.begin(), utf8.end()));
 				e.records = downloaded.targetIds().size();

@@ -141,7 +141,7 @@ namespace orbital_core::export_detail {
 			};
 			if (name.empty() || name == "." || name == ".." || matches(".export-pending") ||
 			    matches(obs::solutionSettingsFile) || matches(initialFile) || matches(obs::gaiaResponseFile) ||
-			    std::ranges::any_of(readableFiles.automatic(), matches))
+			    matches(planetocentricFile) || std::ranges::any_of(readableFiles.automatic(), matches))
 				throw std::invalid_argument("The observation file name conflicts with a solution file");
 		}
 
