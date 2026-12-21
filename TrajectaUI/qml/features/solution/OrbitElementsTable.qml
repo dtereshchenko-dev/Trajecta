@@ -9,9 +9,15 @@ ColumnLayout {
     id: table
     required property SolutionViewModel solution
     readonly property OrbitModel orbit: solution.orbit
+    readonly property var relative: solution.relativeOrbit
+    readonly property bool centered: relative.origin !== undefined
+    readonly property int labelWidth: width < 335 ? 54 : 92
+    readonly property int sigmaWidth: width < 335 ? 76 : 96
+    readonly property real period: centered ? relative.period : orbit.orbitalPeriod
+    readonly property bool showPeriod: Number.isFinite(period) && period > 0 && (centered || orbit.eccentricity < 1)
     property bool equinoctial: false
     readonly property bool equinoctialAvailable: solution.equinoctialElements.length === 6
-    readonly property var elementRows: equinoctial ? solution.equinoctialElements : [
+    readonly property var elementRows: equinoctial ? solution.equinoctialElements : centered ? relative.elements : [
         {label: solution.cometary ? "q" : "a", unit: "AU", value: solution.cometary ? orbit.perigee : orbit.semiMajorAxis, sigma: solution.cometary ? orbit.sigmaQ : orbit.sigmaA},
         {label: "e", unit: "", value: orbit.eccentricity, sigma: orbit.sigmaE},
         {label: "i", unit: "°", value: orbit.inclination, sigma: orbit.sigmaI},
@@ -28,21 +34,51 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.bottomMargin: 12
     }
-    CustomSegmentedControl {
-        objectName: "orbit-elements-mode"
-        options: [table.solution.cometary ? qsTr("Cometary") : qsTr("Keplerian"), qsTr("Equinoctial")]
-        disabledIndices: table.equinoctialAvailable ? [] : [1]
-        currentIndex: table.equinoctial ? 1 : 0
+    GridLayout {
+        Layout.fillWidth: true
+        columns: table.width >= 370 ? 2 : 1
+        columnSpacing: 10
+        rowSpacing: 8
         Layout.bottomMargin: 9
-        onActivated: function(index) { table.equinoctial = index === 1 && table.equinoctialAvailable }
+        CustomSegmentedControl {
+            objectName: "orbit-elements-mode"
+            options: [!table.centered && table.solution.cometary ? qsTr("Cometary") : qsTr("Keplerian"), qsTr("Equinoctial")]
+            disabledIndices: table.equinoctialAvailable ? [] : [1]
+            currentIndex: table.equinoctial ? 1 : 0
+            onActivated: function(index) { table.equinoctial = index === 1 && table.equinoctialAvailable }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Item { Layout.fillWidth: true; visible: table.width >= 370 }
+            CustomText { text: qsTr("Center"); secondary: true; font.pixelSize: 12 }
+            CustomComboBox {
+                objectName: "orbit-center"
+                Layout.preferredWidth: 145
+                Layout.fillWidth: table.width < 370
+                model: table.solution.orbitCenters
+                currentIndex: table.solution.centerIndex
+                displayText: table.solution.centerIndex === 0 ? qsTr("Auto · %1").arg(table.solution.centerName) : table.solution.centerName
+                Accessible.name: qsTr("Orbit center")
+                onActivated: function(index) { table.solution.selectCenter(index) }
+            }
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: table.centered
+        spacing: 6
+        Layout.bottomMargin: 6
+        CustomText { text: table.relative.origin || ""; secondary: true; font.pixelSize: 11; Layout.fillWidth: true }
+        CustomText { text: "ECLM J2000"; secondary: true; font.pixelSize: 11 }
     }
     RowLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: 34
         spacing: 10
-        CustomText { text: qsTr("Parameter"); secondary: true; font.pixelSize: 10; Layout.preferredWidth: 92 }
+        CustomText { text: qsTr("Parameter"); secondary: true; font.pixelSize: 10; Layout.preferredWidth: table.labelWidth }
         CustomText { text: qsTr("Value"); secondary: true; font.pixelSize: 10; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
-        CustomText { text: "σ"; secondary: true; font.pixelSize: 10; Layout.preferredWidth: 96; horizontalAlignment: Text.AlignRight }
+        CustomText { text: "σ"; secondary: true; font.pixelSize: 10; Layout.preferredWidth: table.sigmaWidth; horizontalAlignment: Text.AlignRight }
     }
     Repeater {
         objectName: "orbit-element-rows"
@@ -59,14 +95,14 @@ ColumnLayout {
                 anchors.fill: parent
                 spacing: 10
                 RowLayout {
-                    Layout.preferredWidth: 92
+                    Layout.preferredWidth: table.labelWidth
                     spacing: 4
                     CustomText { text: elementRow.modelData.label; font.family: Qt.platform.os === "windows" ? "Georgia" : UI.font; font.italic: true; font.pixelSize: 14 }
                     CustomText { text: elementRow.modelData.unit; visible: text.length > 0; secondary: true; font.pixelSize: 10 }
                     Item { Layout.fillWidth: true }
                 }
-                CustomText { text: UI.number(elementRow.modelData.value, 9); numeric: true; font.pixelSize: 11; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
-                CustomText { text: table.equinoctial || table.solution.hasSigmas ? UI.sigma(elementRow.modelData.sigma) : "—"; numeric: true; secondary: true; font.pixelSize: 11; Layout.preferredWidth: 96; horizontalAlignment: Text.AlignRight }
+                CustomText { text: UI.number(elementRow.modelData.value, elementRow.modelData.unit === "km" ? 2 : 9); numeric: true; font.pixelSize: 11; Layout.fillWidth: true; Layout.minimumWidth: 0; horizontalAlignment: Text.AlignRight }
+                CustomText { text: table.centered || table.equinoctial || table.solution.hasSigmas ? UI.sigma(elementRow.modelData.sigma) : "—"; numeric: true; secondary: true; font.pixelSize: 11; Layout.preferredWidth: table.sigmaWidth; horizontalAlignment: Text.AlignRight }
             }
         }
     }
@@ -74,13 +110,13 @@ ColumnLayout {
     Item {
         Layout.fillWidth: true
         implicitHeight: 42
-        visible: table.orbit.eccentricity < 1 && Number.isFinite(table.orbit.orbitalPeriod) && table.orbit.orbitalPeriod > 0
+        visible: table.showPeriod
         RowLayout {
             anchors.fill: parent
             spacing: 10
-            CustomText { text: qsTr("Period"); font.pixelSize: 11; Layout.preferredWidth: 92 }
+            CustomText { text: qsTr("Period"); font.pixelSize: 11; Layout.preferredWidth: table.labelWidth }
             CustomText {
-                text: qsTr("%1 days (%2 years)").arg(UI.number(table.orbit.orbitalPeriod, 4)).arg(UI.number(table.orbit.orbitalPeriod / 365.25, 4))
+                text: qsTr("%1 days (%2 years)").arg(UI.number(table.period, 4)).arg(UI.number(table.period / 365.25, 4))
                 numeric: true
                 font.pixelSize: 11
                 Layout.fillWidth: true
@@ -90,11 +126,11 @@ ColumnLayout {
                 elide: Text.ElideNone
             }
             CustomText {
-                text: table.solution.hasSigmas ? UI.sigma(table.orbit.sigmaPeriod) : "—"
+                text: table.centered ? UI.sigma(table.relative.sigmaPeriod) : table.solution.hasSigmas ? UI.sigma(table.orbit.sigmaPeriod) : "—"
                 numeric: true
                 secondary: true
                 font.pixelSize: 11
-                Layout.preferredWidth: 96
+                Layout.preferredWidth: table.sigmaWidth
                 horizontalAlignment: Text.AlignRight
                 HoverHandler { id: periodSigmaHover }
                 ToolTip.visible: periodSigmaHover.hovered
@@ -107,10 +143,31 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 1
         color: AppTheme.lineSoft
-        visible: table.orbit.eccentricity < 1 && Number.isFinite(table.orbit.orbitalPeriod) && table.orbit.orbitalPeriod > 0
+        visible: table.showPeriod
     }
     CustomTextLink { text: qsTr("All parameters and vectors"); alwaysUnderline: true; implicitHeight: 16; Layout.topMargin: 12; Layout.bottomMargin: 16; onClicked: details.open() }
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: AppTheme.lineSoft }
+    ColumnLayout {
+        visible: table.centered
+        Layout.fillWidth: true
+        Layout.topMargin: 16
+        spacing: 12
+        SectionHeading { title: qsTr("Planetocentric dynamics"); Layout.fillWidth: true }
+        KeyValueList {
+            Layout.fillWidth: true
+            spacing: 10
+            rows: UI.relativeDynamicsRows(table.relative.dynamics)
+        }
+        CustomTextLink {
+            objectName: "view-relative-motion"
+            text: qsTr("View relative motion")
+            alwaysUnderline: true
+            implicitHeight: 16
+            enabled: table.solution.converged && !table.solution.scene.relative.relativeBusy
+            onClicked: table.solution.openRelativeMotion()
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: AppTheme.lineSoft }
+    }
     SectionHeading { title: qsTr("Solution and dynamics"); Layout.fillWidth: true; Layout.topMargin: 16; Layout.bottomMargin: 4 }
     RowLayout {
         Layout.fillWidth: true
@@ -134,7 +191,7 @@ ColumnLayout {
         }
         CustomText {
             objectName: "orbit-quality-value"
-            text: UI.number(table.solution.orbitQualityU, 1)
+            text: UI.fullPrecision(table.solution.orbitQualityU)
             numeric: true
             font.pixelSize: 11
         }

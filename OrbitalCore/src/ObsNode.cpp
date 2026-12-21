@@ -37,7 +37,7 @@ ObsNode::ObsNode()
       note1{' '},
       note2{' '},
       isInterstellar{false},
-      magBand{' '},
+      magBand{},
       catalogCode{' '}
 {
 }
@@ -86,7 +86,6 @@ ObsNode::ObsNode(const orbital_core::obs::ParsedObservation& data, const Observa
 		    "'";
 	}
 
-	importedFit = data.importedFit;
 	rovingObserver = data.rovingObserver;
 	if (rovingObserver) {
 		if (data.isSatellite || data.radar)

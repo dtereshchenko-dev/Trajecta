@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "orbital_core/FitSession.h"
+#include "orbital_core/TimeScale.h"
 #include "orbital_core/FitPipeline.h"
 #include "fit/FitObservations.h"
 #include "fit/OrbitFitProblem.h"
@@ -408,7 +409,7 @@ TEST_F(FitSessionTest, OpticalFitJacobianAndCovarianceMatchIndependentResidualPe
 			EXPECT_LT((weighted.col(column) - finite.col(column)).norm() / finite.col(column).norm(), 2e-7);
 		}
 		problem.saveLinearizationFor(params);
-		oc::fit::OrbitFitUncertainty uncertainty(model, problem, orbit->getEpoch());
+		oc::fit::OrbitFitUncertainty uncertainty(model, problem);
 		const auto covariance = uncertainty.computeFitCovariance(params, analytic.residuals);
 		Eigen::VectorXd scale(finite.cols());
 		for (int i = 0; i < finite.cols(); ++i)
@@ -509,6 +510,10 @@ TEST_F(FitSessionTest, OrdinaryFitPublishesAbsoluteMagnitudeOrbitSigma)
 	ASSERT_TRUE(fit.uncertainty.absoluteMagnitudeOrbitSigma);
 	EXPECT_GT(*fit.uncertainty.absoluteMagnitudeOrbitSigma, 0.0);
 	EXPECT_TRUE(std::isfinite(*fit.uncertainty.absoluteMagnitudeOrbitSigma));
+	ASSERT_TRUE(fit.ephemerides);
+	EXPECT_EQ(fit.ephemerides->planetaryName, m_de440->name());
+	EXPECT_FALSE(fit.ephemerides->asteroidUsed);
+	EXPECT_FALSE(fit.ephemerides->planetaryFile.empty());
 }
 
 TEST_F(FitSessionTest, AbsoluteMagnitudeOrbitSigmaIncludesNonGravParameter)
@@ -891,6 +896,26 @@ TEST_F(FitSessionTest, PreparationCopyIsIndependentOfPreviousSettings)
 	EXPECT_FALSE(raw.preparation);
 }
 
+TEST_F(FitSessionTest, PipelineUsesSuppliedStateAndManualSelection)
+{
+	auto data = fitContractCase();
+	data.config.sigmaClip.enabled = false;
+	const auto excluded = data.observations.all[1].id;
+	const std::vector<oc::ObservationOverride> overrides{{excluded, oc::ObservationDisposition::Exclude}};
+	bool startedIod = false;
+	const auto result = oc::FitPipeline{data.config}.run(
+	    {data.observations, {}, overrides, data.initial},
+	    {.progress = [&](const auto& message) { startedIod |= message == "Starting IOD"; }});
+	ASSERT_TRUE(result.fit.orbit);
+	EXPECT_FALSE(startedIod);
+	EXPECT_EQ(result.initial.method, "Supplied state");
+	EXPECT_FALSE(result.extension.has_value());
+	EXPECT_EQ(result.fitInputObservations, data.observations.all.size() - 1);
+	EXPECT_EQ(std::ranges::count(result.fit.keptObsIndices, 1u), 0);
+	EXPECT_EQ(result.initial.orbit->epochMjd(), data.initial->epochMjd());
+	EXPECT_DOUBLE_EQ(result.initial.orbit->getR().x, data.initial->getR().x);
+}
+
 TEST_F(FitSessionTest, PipelineHonorsManualSelectionFromIodThroughFinalFit)
 {
 	auto data = fitContractCase();
@@ -1023,20 +1048,18 @@ TEST_F(FitSessionTest, OutputEpochBelongsToRequestAndRetainsFitStateAndCovarianc
 		ASSERT_TRUE(reference.orbit);
 		ASSERT_TRUE(reference.fitEpochOrbit);
 		ASSERT_TRUE(reference.uncertainty.hasStateCovariance());
-		ASSERT_TRUE(reference.uncertainty.outputStateCovariance);
-		EXPECT_TRUE(reference.uncertainty.outputStateCovariance->isApprox(
-		    reference.uncertainty.cartesianStateCovariance, 1e-12));
+		EXPECT_TRUE(reference.estimate(oc::SolutionEpoch::Output)
+		                .covariance.isApprox(reference.uncertainty.fitParameterCovariance, 0.0));
 		EXPECT_DOUBLE_EQ(reference.orbit->getEpoch(), reference.fitEpochOrbit->getEpoch());
 
 		request.outputEpochJdTdb = reference.fitEpochOrbit->getEpoch() + 5.0;
 		const auto transported = session.optimize(request);
 		ASSERT_TRUE(transported.orbit);
 		ASSERT_TRUE(transported.fitEpochOrbit);
-		ASSERT_TRUE(transported.uncertainty.outputStateCovariance);
-		EXPECT_DOUBLE_EQ(transported.uncertainty.outputStateCovarianceEpochJdTdb, transported.orbit->getEpoch());
-		EXPECT_TRUE(transported.uncertainty.outputStateCovariance->allFinite());
-		EXPECT_TRUE(transported.uncertainty.outputStateCovariance->isApprox(
-		    transported.uncertainty.outputStateCovariance->transpose(), 1e-12));
+		const auto output = transported.estimate(oc::SolutionEpoch::Output);
+		ASSERT_EQ(output.covariance.rows(), 6);
+		EXPECT_TRUE(output.covariance.isApprox(output.covariance.transpose(), 1e-12));
+		EXPECT_FALSE(output.covariance.isApprox(reference.uncertainty.fitParameterCovariance, 1e-6));
 		EXPECT_DOUBLE_EQ(transported.orbit->getEpoch(), *request.outputEpochJdTdb);
 		EXPECT_NE(transported.orbit->getR().x, transported.fitEpochOrbit->getR().x);
 
@@ -1660,6 +1683,9 @@ TEST_F(FitSessionTest, ShortArcRejectionDoesNotRequireTwentyObservations)
 	const auto fitted = oc::FitPipeline{config}.run({observations});
 	ASSERT_TRUE(fitted.fit.fitEpochOrbit);
 	EXPECT_TRUE(fitted.fit.converged);
+	ASSERT_TRUE(fitted.fit.ephemerides);
+	EXPECT_TRUE(fitted.fit.ephemerides->asteroidUsed);
+	EXPECT_FALSE(fitted.fit.ephemerides->asteroidFile.empty());
 	EXPECT_EQ(fitted.fit.selectionStatus, oc::FitSelectionStatus::Stable);
 	EXPECT_GT(fitted.fit.sigmaClipPassesRun, 0);
 	EXPECT_LT(fitted.fit.keptObsIndices.size(), blocked.fit.keptObsIndices.size());
@@ -1702,6 +1728,11 @@ TEST_F(FitSessionTest, SunOnlyNonGravRetainsNumericalBootstrap)
 	EXPECT_EQ(transports, 1);
 	EXPECT_TRUE(result.finalNonGrav.enabled());
 	EXPECT_TRUE(result.uncertainty.hasStateCovariance());
+	const auto fit = result.estimate(oc::SolutionEpoch::Fit);
+	const auto output = result.estimate(oc::SolutionEpoch::Output);
+	ASSERT_EQ(fit.covariance.rows(), 7);
+	ASSERT_EQ(output.covariance.rows(), 7);
+	EXPECT_DOUBLE_EQ(output.covariance(6, 6), fit.covariance(6, 6));
 }
 
 TEST_F(FitSessionTest, OutputFinalizationReusesAcceptedLinearization)

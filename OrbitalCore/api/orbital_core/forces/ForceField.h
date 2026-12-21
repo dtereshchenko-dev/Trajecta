@@ -18,8 +18,7 @@ namespace orbital_core::forces {
 
 		void evaluate(ForceContext& ctx, Vec3D& a, Eigen::Matrix3d& dadr, Eigen::Matrix3d& dadv) const
 		{
-			std::apply([&ctx, &a, &dadr, &dadv](const auto&... f) { (f.evaluate(ctx, a, dadr, dadv), ...); },
-			           m_forces);
+			std::apply([&ctx, &a, &dadr, &dadv](const auto&... f) { (f.evaluate(ctx, a, dadr, dadv), ...); }, m_forces);
 		}
 
 		// Convenience: zero outputs first, then accumulate.
@@ -34,7 +33,7 @@ namespace orbital_core::forces {
 		// Applies fn to each force in evaluation order. Diagnostics use it to
 		// accumulate through a shared context and difference the running total,
 		// which is the only decomposition consistent with the inter-force
-		// ephemeris cache PlanetaryPerturbations fills for EIH and EarthJ2.
+		// ephemeris cache PlanetaryPerturbations fills for EIH and the zonal forces.
 		template <typename Fn>
 		void forEach(Fn&& fn) const
 		{

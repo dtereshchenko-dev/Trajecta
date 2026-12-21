@@ -57,7 +57,7 @@ int main(int argc, char** argv)
         oc::setEphemerisDataDirectory(getExecutableDir());
         DE440Source de440;
         if (!de440.isAvailable()) {
-            std::cerr << "DE440 not available in the runtime-data directory\n";
+            std::cerr << "Planetary ephemeris not available in the runtime-data directory\n";
             return 1;
         }
 
@@ -138,6 +138,23 @@ cancellation. Progress callbacks are not retained after the call.
 the output-orbit epoch; check `hasElementCovariance` before using it. The
 fit-epoch Cartesian and full-parameter covariances are separate fields; use
 the full matrix when non-gravitational parameters and their cross terms matter.
+
+### Initial orbit JSON
+
+Both the UI and CLI can use a supplied initial state instead of automatic IOD.
+Place the JSON file beside the observations. Replace the observation file's
+extension with `_init_state.json` to name the JSON file.
+The state is an initial guess, not a fitted result; the configured force model,
+weighting and selection still apply. A missing or invalid file falls back to
+automatic IOD. The input is not embedded in ADES and is not submitted to MPC.
+
+The JSON object contains `epoch` with numeric `value`, `format` (`JD` or
+`MJD`) and `scale` (`TT`, `TDB` or `UTC`); `center` (`Sun` or `Earth`);
+`frame` (`EQUM J2000` or `ECLM J2000`); `position_unit` (`AU` or `km`);
+`velocity_unit` (`AU/day` or `km/s`); and three-number arrays `position` and
+`velocity`. Earth-centered states require a planetary ephemeris at the epoch.
+Unsupported frames, units, time scales and incomplete or non-finite vectors
+are not used.
 
 ## Impact monitoring
 
@@ -247,11 +264,15 @@ At runtime, the data needed depend on the selected calculation and observations.
 | `data/earth_orientation/earth_latest.bpc` | 4.9 MiB | NAIF Earth PCKs, recent |
 | `data/earth_orientation/earth_predict.bpc` | 18.3 MiB | NAIF Earth PCKs, long-term prediction |
 
+The application build does not copy DE440 or DE441 beside executables. The
+installer includes DE440 and installs it in the user's ephemerides directory.
+DE441 can be downloaded through Data sources.
+
 SB441-N16 is optional and is not deployed by the build. The application can
 download [JPL SB441-N16](https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp)
 (615.8 MiB) in Data sources. It checks the full SHA-256 and installs the file
-atomically under the user's local application data; restart to activate it.
-A manually installed `sb441-n16.bsp` beside the executable is still supported.
+atomically in the same `ephemerides` directory as DE440 and DE441; restart to
+activate it. Neither the desktop app nor the CLI searches beside the executable for SB441.
 A previously installed file is not removed by a build.
 
 The repository includes `OBSCODE.dat`, `RADCODE.dat`, `weights/vfcc17.rules`,
@@ -262,10 +283,10 @@ the documentation site source is under `wiki/`.
 
 `OBSCODE.dat` is required to load observations. `RADCODE.dat` is needed for
 radar observations, not optical-only fits; it is the project's converted radar
-catalogue, not the original JPL API response. DE440 is needed for planetary
-ephemerides and N-body calculations. On Windows, the installer places the two
-catalogues in `%LOCALAPPDATA%/Trajecta/Trajecta/observatories` and DE440 in
-`%LOCALAPPDATA%/Trajecta/Trajecta/ephemerides`. Existing files are retained on
+catalogue, not the original JPL API response. DE440 or DE441 is needed for
+planetary ephemerides and N-body calculations. On Windows, the installer places
+the two catalogues in `%LOCALAPPDATA%/Trajecta/Trajecta/observatories` and DE440
+in `%LOCALAPPDATA%/Trajecta/Trajecta/ephemerides`. Existing files are retained on
 reinstallation. SB441 is needed only when massive-asteroid
 perturbations are enabled. VFCC17 rules and the matching debias table are used
 when their respective options are enabled. The current fitter uses EFCC18 for
@@ -285,11 +306,12 @@ respective ranges. Missing files or dates outside coverage can cause fallbacks
 or errors. These files have different roles and must not be substituted by
 simply renaming another IERS product.
 
-The application can download SB441-N16. It checks the optical and radar
-observatory catalogues in the background, and checks the three PCK sources
-when Data sources opens or is refreshed. PCK files are downloaded individually
-on request, validated and installed in the user data directory on the next
-start. Both the application and CLI read Earth-orientation and historical time data from the user directory.
+The application checks the optical and radar observatory catalogues and the
+three Earth PCK files for updates at startup. Opening **Data sources**
+refreshes local status. **Check again** also repeats the online checks.
+PCK files are downloaded individually on request, validated and installed
+in the user data directory on the next start. Both the application and CLI
+read Earth-orientation and historical time data from the user directory.
 
 For the debias tables currently used by the project, SHA-256 after
 extraction is `3ad243953731218565cbb25937e87803165ac28e4c948f06e52c6f8b9e1af887`

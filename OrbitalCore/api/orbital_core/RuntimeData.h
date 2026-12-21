@@ -22,6 +22,7 @@ namespace orbital_core {
 	[[nodiscard]] ORBITAL_CORE_API std::filesystem::path earthC04DataDirectory();
 	ORBITAL_CORE_API void setEphemerisDataDirectory(std::filesystem::path directory);
 	[[nodiscard]] ORBITAL_CORE_API std::filesystem::path ephemerisDataDirectory();
+	inline constexpr auto sb441File = "sb441-n16.bsp";
 
 	struct RuntimeDataEntry {
 		std::string id;
@@ -37,7 +38,6 @@ namespace orbital_core {
 
 	// Inspects the same paths and parsers used by the runtime. File validation is
 	// distinct from the state of the readers already open in this process.
-	[[nodiscard]] ORBITAL_CORE_API std::vector<RuntimeDataEntry> inspectRuntimeData(
-	    const std::filesystem::path& downloadedAsteroidFile = {});
+	[[nodiscard]] ORBITAL_CORE_API std::vector<RuntimeDataEntry> inspectRuntimeData();
 
 }  // namespace orbital_core

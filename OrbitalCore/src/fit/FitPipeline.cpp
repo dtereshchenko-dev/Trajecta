@@ -100,14 +100,22 @@ namespace orbital_core {
 				}
 				if (optical_.size() < 3 || iod_.size() < 3)
 					throw std::invalid_argument("Initial orbit requires at least 3 non-excluded optical observations");
-				fit::reportProgress(control_, "Starting IOD");
-				const auto iod = Calculations::bestInitialOrbit(iod_, optical_, output_.effectiveConfig.weightProfile);
-				fit::checkCancellation(control_.cancel);
-				if (!iod.state.isValid())
-					throw std::runtime_error("All IOD methods (Gauss/Herget/Vaisala) failed");
-
-				output_.initial = {make_orbit_from_states_vectors(iod.state, iod.epoch), iod.method ? iod.method : "",
-				                   iod.state.first.magnitude(), iod.state.second.magnitude()};
+				std::optional<Calculations::InitialOrbitResult> iod;
+				if (input_.initialOrbit) {
+					fit::reportProgress(control_, "Using supplied initial orbit");
+					output_.initial = {std::make_shared<Orbit>(*input_.initialOrbit), "Supplied state",
+					                   input_.initialOrbit->getR().magnitude(), input_.initialOrbit->getV().magnitude(),
+					                   true};
+				} else {
+					fit::reportProgress(control_, "Starting IOD");
+					iod = Calculations::bestInitialOrbit(iod_, optical_, output_.effectiveConfig.weightProfile);
+					fit::checkCancellation(control_.cancel);
+					if (!iod->state.isValid())
+						throw std::runtime_error("All IOD methods (Gauss/Herget/Vaisala) failed");
+					output_.initial = {make_orbit_from_states_vectors(iod->state, iod->epoch),
+					                   iod->method ? iod->method : "", iod->state.first.magnitude(),
+					                   iod->state.second.magnitude()};
+				}
 
 				if (!output_.initial.orbit)
 					throw std::runtime_error("Failed to build orbit from IOD");
@@ -117,7 +125,15 @@ namespace orbital_core {
 
 				fit::checkCancellation(control_.cancel);
 
-				auto seed = prepareSeed(iod);
+				Orbit_p seed;
+				if (iod) {
+					seed = prepareSeed(*iod);
+				} else {
+					outputEpochJdTdb_ = fit::defaultOutputEpochJdTdb(input_.observations.all);
+					prepared_ = fit::prepareFitObservations(input_.observations.all,
+					                                        fit::makeOrbitOptimizerConfig(output_.effectiveConfig));
+					seed = output_.initial.orbit;
+				}
 				fit::checkCancellation(control_.cancel);
 
 				auto& config = output_.effectiveConfig;
@@ -155,6 +171,14 @@ namespace orbital_core {
 				if (input_.outputEpochJdTdb &&
 				    (!std::isfinite(*input_.outputEpochJdTdb) || *input_.outputEpochJdTdb <= 0.0))
 					throw std::invalid_argument("FitPipeline: output epoch must be a finite positive JD TDB");
+				if (input_.initialOrbit) {
+					const auto r = input_.initialOrbit->getR();
+					const auto v = input_.initialOrbit->getV();
+					if (!std::isfinite(input_.initialOrbit->epochMjd()) || input_.initialOrbit->getEpoch() <= 0.0 ||
+					    !std::isfinite(r.x) || !std::isfinite(r.y) || !std::isfinite(r.z) || !std::isfinite(v.x) ||
+					    !std::isfinite(v.y) || !std::isfinite(v.z) || !StateVectors(r, v).isValid())
+						throw std::invalid_argument("FitPipeline: invalid supplied initial orbit");
+				}
 			}
 
 			std::optional<Calculations::ExtensionResult> extendInitialOrbit(
@@ -252,8 +276,7 @@ namespace orbital_core {
 		auto result = PipelineRun{config_, options_, input, control, initialOrbitReady}.run();
 #ifdef ORBITAL_CORE_HAZARD_AVAILABLE
 		try {
-			result.nominalEarthEntry =
-			    hazard::boundary::nearbyNominalEarthEntry(result.fit, result.effectiveConfig.nbody, control.cancel);
+			result.nominalEarthEntry = hazard::boundary::nearbyNominalEarthEntry(result, control.cancel);
 		} catch (const std::exception& error) {
 			if (control.cancel.stop_requested())
 				throw fit::FitCancelled{};

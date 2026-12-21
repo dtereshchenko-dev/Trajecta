@@ -7,8 +7,12 @@ SettingsPane {
     required property DataSourcesModel sources
     title: qsTr("Integrator")
     SettingRow {
+        objectName: "settings-planetary-ephemeris"
         label: qsTr("N-body propagation")
-        detail: pane.sources.planetaryAvailable ? "DE440" : qsTr("DE440 unavailable")
+        detail: !pane.sources.planetaryAvailable ? qsTr("Planetary ephemeris unavailable")
+                : pane.sources.planetaryDownload.activeVersion > 0
+                  ? "DE" + pane.sources.planetaryDownload.activeVersion
+                  : qsTr("Planetary ephemeris connected")
         CustomSwitch { objectName: "settings-nbody"; checked: pane.settings.perturbations.enabled; enabled: pane.sources.planetaryAvailable || checked; Accessible.name: qsTr("N-body propagation"); onToggled: pane.settings.perturbations.enabled = checked }
     }
     SettingRow { label: qsTr("Method"); CustomText { text: pane.settings.perturbations.enabled || pane.settings.nonGrav.enabled ? "RA15 / Gauss-Radau" : "Kepler / two-body"; numeric: true; font.pixelSize: 12 } }

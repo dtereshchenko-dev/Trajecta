@@ -23,7 +23,7 @@ RowLayout {
         }
         Node {
             objectName: "relative-sun-arrow"
-            readonly property vector3d direction: indicator.model.relativeSunDirection.normalized()
+            readonly property vector3d direction: indicator.model.relativePrimaryDirection.normalized()
             rotation: {
                 const d = direction
                 if (d.y < -0.999999) return Qt.quaternion(0, 1, 0, 0)
@@ -44,5 +44,5 @@ RowLayout {
             }
         }
     }
-    CustomText { text: qsTr("Sun"); color: AppTheme.amber; font.pixelSize: 11 }
+    CustomText { text: indicator.model.lunarFrame ? qsTr("Earth") : qsTr("Sun"); color: AppTheme.amber; font.pixelSize: 11 }
 }

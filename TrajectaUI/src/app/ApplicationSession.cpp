@@ -1,4 +1,5 @@
 #include "ApplicationSession.h"
+#include "orbital_core/InitialOrbitFile.h"
 
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -23,6 +24,10 @@ ApplicationSession::ApplicationSession(FitSettingsAggregator& settings, QObject*
     : QObject(parent), m_engine(settings), m_calculationSettings(settings), m_dataSources(&settings)
 {
 	m_dataSources.refresh();
+	connect(&m_solution, &SolutionViewModel::centerError, this, [this](const QString& error) {
+		m_error = error;
+		emit changed();
+	});
 	m_theme = QSettings().value("appearance/theme", "graphite").toString();
 	if (!themeNames.contains(m_theme))
 		m_theme = "graphite";
@@ -74,13 +79,14 @@ ApplicationSession::ApplicationSession(FitSettingsAggregator& settings, QObject*
 		        }
 	        });
 	connect(&m_engine, &OrbitEngine::solutionReady, this,
-	        [this](const orbital_core::FitPipelineResult& result, const QString& directory) {
+	        [this](const orbital_core::FitPipelineResult& result, const QString& directory,
+	               const orbital_core::OrbitView& view) {
 		        m_gaiaDownloading = false;
 		        const auto moids = result.fit.orbit && !result.fit.cancelled
 		                               ? orbital_core::hazard::computeMoidsToAllPlanets(*result.fit.orbit,
 		                                                                                result.fit.orbit->getEpoch())
 		                               : orbital_core::hazard::PlanetMoidTable{};
-		        if (m_solution.publish(result, directory, moids)) {
+		        if (m_solution.publish(result, directory, moids, view)) {
 			        const double magnitude = m_solution.absoluteMagnitude();
 			        m_ephemerides.setSolution(
 			            result, m_solution.objectTitle(),
@@ -123,6 +129,16 @@ bool ApplicationSession::downloadGaiaFpr()
 		m_busy = true;
 		m_cancelling = false;
 		m_gaiaDownloading = true;
+		m_engine.setOrbitCenter(m_solution.center());
+		try {
+			m_engine.setInitialOrbit(orbital_core::readInitialOrbitForObservations(m_inputFile.toStdWString()));
+		} catch (const orbital_core::InitialOrbitEphemerisError& error) {
+			m_error = tr("Initial state: %1").arg(QString::fromUtf8(error.what()));
+			m_busy = false;
+			m_gaiaDownloading = false;
+			emit changed();
+			return false;
+		}
 		m_progress = tr("Downloading Gaia FPR observations...");
 		m_engine.downloadGaiaFpr(snapshot->observations, m_solution.observations()->overrides(), fallbackRadius);
 		emit changed();
@@ -179,10 +195,18 @@ void ApplicationSession::run()
 {
 	if (!canRun() || m_reviewingInput)
 		return;
+	try {
+		m_engine.setInitialOrbit(orbital_core::readInitialOrbitForObservations(m_inputFile.toStdWString()));
+	} catch (const orbital_core::InitialOrbitEphemerisError& error) {
+		m_error = tr("Initial state: %1").arg(QString::fromUtf8(error.what()));
+		emit changed();
+		return;
+	}
 	m_busy = true;
 	m_cancelling = false;
 	m_error.clear();
 	const bool reuseObservations = !m_loadRequested && m_solution.available();
+	m_engine.setOrbitCenter(reuseObservations ? m_solution.center() : std::nullopt);
 	m_progress = reuseObservations ? tr("Recalculating solution...") : tr("Loading observations...");
 	emit changed();
 	emit runStarted();

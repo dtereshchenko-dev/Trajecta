@@ -93,7 +93,7 @@ with no automatic acceleration after fragmentation.
 
 | Location | Purpose |
 | --- | --- |
-| `orbit_*_oef.txt`, `weighted_residuals_rwo.txt` | Orbit/covariance exports and observation residuals |
+| `orbit_cartesian.txt`, element reports, `residuals.txt` | Fitted state, orbital elements, covariances and observation residuals |
 | `MC/run-*/request.json`, `result.json`, `entries.json` | Orbital MC input, complete results and atmospheric handoff states |
 | `MC/run-*/manifest.json`, `handoff.json` | MC status, readiness and handoff contract |
 | `StrewnField/runs/run-*/entries.json`, `environment.json`, `job.json` | Self-contained atmospheric replay inputs; keep even when they overlap the orbital archive |
@@ -279,7 +279,7 @@ Default layout (the object directory name is used as-is):
 
 ```text
 work/2026-10-04/2023 VD3/
-  orbit_cartesian_oef.txt
+  orbit_cartesian.txt
   StrewnField/
     weather/<source-key>.bin + <source-key>.json
     terrain/<source-key>.bin + <source-key>.json
@@ -301,27 +301,29 @@ run archives the actual prepared environment, so replay does not depend on cache
 contents or network availability. No existing run is overwritten. When map
 output is enabled, the generated maps and HTML report are stored with the run.
 
-`input.kind: "orbit_solution"` requires `orbit_cartesian_oef.txt`, including CAR
-state, covariance and dynamical MJD epoch in our ECLM J2000 format. Non-grav
-solutions additionally require matching `fit_summary.txt` and `covariance.txt`
-with full fitted-parameter covariance and cross terms. Old exports without those
-sidecars are rejected for non-grav, not silently treated as gravitational.
-No fit is repeated and no extra covariance multiplier is applied.
+For `input.kind: "orbit_solution"`, point `input.path` at the
+[solution directory](../wiki/src/content/docs/reference/formats.md#orbit-solution).
+`orbit_cartesian.txt` supplies the heliocentric ECLM J2000 state at the fit
+epoch (MJD TDB) and the objective-scaled covariance, including fitted
+non-gravitational parameters and their cross terms. No separate covariance
+file, repeated fit or extra scale factor is needed. A planetocentric report
+does not replace the heliocentric state.
 
 `input.clones`, `input.seed` and `input.altitude_km` configure the existing orbital
 MC (defaults: 1000, 42, 100 km). `input.propagation` requires `horizon_days`,
-`planet_mask`, and `sb441`: the old saved solution does not retain enough force
-metadata to infer these. Match the original fit's force settings. Optional
+`planet_mask`, and `sb441`. Match the original fit's force settings in
+`Trajecta.ini`; the adapter does not infer them from the report. Optional
 settings are `integrator` (`ra15` or `ias15`) and `step_days`.
 The orbital MC checks the full interval, without a nominal encounter filter.
-DE440/SB441 and the ordinary OrbitalCore runtime data are deployed alongside the
-executable. A requested but unavailable ephemeris source is an error.
+Put the planetary and optional asteroid kernels in the user
+[ephemerides directory](../wiki/src/content/docs/data-sources.md#where-files-are-stored).
+A requested but unavailable ephemeris source is an error.
 
 `monte_carlo.runs` independently sets the atmospheric sample count. Atmosphere
 runs select from the successfully crossing orbital samples with replacement,
 then draw the configured physical parameters. They are not a second orbital
 sampler or a one-to-one clone continuation. Size remains explicit in the
-atmospheric configuration; OEF `MAG`'s second number is slope G, not albedo.
+atmospheric configuration; the photometric slope `G` is not albedo.
 Non-grav parameters act only during orbital propagation; the atmospheric solver
 receives ECEF position/velocity, MJD UTC, IDs and weights.
 
@@ -449,17 +451,24 @@ Height and breakup markers have event details. The dark-flight marker follows a
 displayed branch's configured air-speed threshold, not an observed end of light
 or a simulated flare. Old reports without coordinates require report regeneration.
 Animation is interactive-only and pauses when printing or leaving the map.
-Enabling Trajectory also shows a synchronized side projection (stacked below
-the map on narrow screens). Both views share the exact same particle states,
-time, selection and playback controls. Its horizontal coordinate is signed
-great-circle along-track distance from entry, using the initial ECEF velocity's
-horizontal heading. Lateral displacement is projected out; it is not unsigned
-ground range or cumulative path length. Older payloads without an entry velocity
-use the first nonzero parent-trace displacement; exactly vertical entries use
-an explicitly labelled northward projection. The vertical coordinate retains
-WGS84 height, including nonzero terrain endpoints. Axis ranges are fixed for the
-selected run and scaled independently. Side-view particles and breakup/dark-flight
-markers can be inspected; selecting an event seeks both views to that time.
+Enabling Trajectory also shows a synchronized 3D projection (stacked below the
+map on narrow screens). Both views use the same particle states and playback
+controls. The fixed projection shows signed along-entry and cross-entry distances
+on a spherical Earth, and WGS84 height, in kilometres. All axes use the same
+scale; the fixed orthographic view still foreshortens directions in depth. The
+surface samples the saved WGS84 terrain grid using bilinear interpolation and
+triangulates it without vertical exaggeration. Imagery is draped over the terrain
+where both are available. Online
+imagery is loaded when enabled for the map, with embedded tiles as fallback. Older
+reports without terrain show a plane at zero height. This is a local map projection,
+so distances and angles are approximate over long spans.
+Positive cross-entry distance is to the right of the entry direction. Drag the
+projection to pan and use the mouse wheel to zoom; Fit trajectory resets both
+views. The camera orientation remains fixed.
+Older payloads without an entry velocity use the first nonzero parent-trace
+displacement; exactly vertical entries use northward and eastward directions.
+Particles and breakup/dark-flight markers can be inspected; selecting an event
+seeks both views to that time. The projection requires WebGL.
 
 Wind direction uses a polar plot: north at the top, clockwise bearings TO, radial
 WGS84 height in kilometres, and colour for horizontal wind speed in m/s. Calm

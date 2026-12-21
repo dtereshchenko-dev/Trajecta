@@ -185,9 +185,10 @@ NBodyPropagator NBodyPropagator::forEncounterMonitoring(IEphemerisSource& eph, i
 	return out;
 }
 
-IntegrationOptions NBodyPropagator::integrationOptions() const
+IntegrationOptions NBodyPropagator::integrationOptions(std::stop_token cancel) const
 {
 	IntegrationOptions options;
+	options.cancel = cancel;
 	options.initialStepDays = m_stepSize;
 	if (!m_encounterEphemeris || m_encounterPoints <= 0)
 		return options;
@@ -690,8 +691,7 @@ std::vector<NBodyPropagator::StateVel> NBodyPropagator::propagateAllWithVelocity
 	if (cancel.stop_requested())
 		return {};
 	const IntegratedState initial{R0, V0};
-	auto options = integrationOptions();
-	options.cancel = cancel;
+	const auto options = integrationOptions(cancel);
 	return integrateTargetBatches<IntegratedState, StateVel>(
 	    initial, epochMjd, targetMjds, nullptr,
 	    [&](std::span<const double> targets, std::span<IntegratedState> output) {
@@ -742,8 +742,7 @@ void NBodyPropagator::integrateDenseSegment(DenseTrajectory& trajectory, const I
                                             double epochMjd, double targetMjd, const NonGravModel& ng, bool variational,
                                             bool sensitivities, std::stop_token cancel) const
 {
-	auto options = integrationOptions();
-	options.cancel = cancel;
+	auto options = integrationOptions(cancel);
 	options.denseStepObserver = [&trajectory](DenseIntegratedStep step) {
 		trajectory.steps.push_back(std::move(step));
 	};
@@ -751,14 +750,16 @@ void NBodyPropagator::integrateDenseSegment(DenseTrajectory& trajectory, const I
 	IntegrationReport report;
 	if (sensitivities) {
 		std::array<IntegratedStateFull, 1> output;
-		report = m_integrator->integrateStateWithStmAndSens(m_dynamics, ng, initial, epochMjd, targets, output, options);
+		report =
+		    m_integrator->integrateStateWithStmAndSens(m_dynamics, ng, initial, epochMjd, targets, output, options);
 	} else if (variational) {
 		IntegratedStateWithStm state{initial.R, initial.V, initial.Phi};
 		std::array<IntegratedStateWithStm, 1> output;
 		report = m_integrator->integrateStateWithStm(m_dynamics, ng, state, epochMjd, targets, output, options);
 	} else {
 		std::array<IntegratedState, 1> output;
-		report = m_integrator->integrateState(m_dynamics, ng, {initial.R, initial.V}, epochMjd, targets, output, options);
+		report =
+		    m_integrator->integrateState(m_dynamics, ng, {initial.R, initial.V}, epochMjd, targets, output, options);
 	}
 	if (report.cancelled || cancel.stop_requested())
 		throw std::runtime_error("Dense trajectory propagation cancelled");
@@ -792,7 +793,7 @@ void NBodyPropagator::extendDenseBackwardMjd(DenseTrajectory& trajectory, double
 
 std::vector<NBodyPropagator::PropagationResult> NBodyPropagator::propagateAllWithStmMjd(
     const Vec3D& R0, const Vec3D& V0, double epochMjd, const std::vector<double>& targetMjds, const NonGravModel& ng,
-    IntegrationReport* report) const
+    IntegrationReport* report, std::stop_token cancel) const
 {
 	IntegratedStateWithStm initial;
 	initial.R = R0;
@@ -800,9 +801,8 @@ std::vector<NBodyPropagator::PropagationResult> NBodyPropagator::propagateAllWit
 	return integrateTargetBatches<IntegratedStateWithStm, PropagationResult>(
 	    initial, epochMjd, targetMjds, report,
 	    [&](std::span<const double> targets, std::span<IntegratedStateWithStm> output) {
-		    auto segment = m_integrator->integrateStateWithStm(m_dynamics, ng, initial, epochMjd, targets, output,
-		                                                       integrationOptions());
-		    return segment;
+		    return m_integrator->integrateStateWithStm(m_dynamics, ng, initial, epochMjd, targets, output,
+		                                               integrationOptions(cancel));
 	    },
 	    [](const IntegratedStateWithStm& state) { return PropagationResult{state.R, state.V, state.Phi}; });
 }
@@ -816,8 +816,7 @@ std::vector<NBodyPropagator::PropagationResultFull> NBodyPropagator::propagateAl
 	IntegratedStateFull initial;
 	initial.R = R0;
 	initial.V = V0;
-	auto options = integrationOptions();
-	options.cancel = cancel;
+	const auto options = integrationOptions(cancel);
 	return integrateTargetBatches<IntegratedStateFull, PropagationResultFull>(
 	    initial, epochMjd, targetMjds, report,
 	    [&](std::span<const double> targets, std::span<IntegratedStateFull> output) {

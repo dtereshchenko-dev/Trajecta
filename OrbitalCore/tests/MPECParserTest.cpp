@@ -292,7 +292,7 @@ TEST(MpcObservationReader, UserVd3RecordsPreserveNote1TechniqueAndCatalog)
 	EXPECT_LT(observations[0].decRad, 0.0);
 	for (const auto& observation : observations) {
 		EXPECT_EQ(observation.catalogCode, 'V');
-		EXPECT_EQ(observation.magBand, 'G');
+		EXPECT_EQ(observation.magBand, "G");
 		EXPECT_EQ(orbital_core::obs::mpcNote2(observation.technique), 'C');
 	}
 }

@@ -1,9 +1,8 @@
 #include "SolutionViewModel.h"
 #include "util/CalculationTime.h"
 
-#include <orbital_core/CometaryCoordinates.h>
+#include <orbital_core/Exporter.h>
 #include <orbital_core/TimeScale.h>
-#include <orbital_core/hazard/EquinoctialCoordinates.h>
 #include <orbital_core/hazard/ImpactEnergy.h>
 #include <orbital_core/hazard/PhaClassifier.h>
 #include <algorithm>
@@ -17,60 +16,58 @@
 namespace {
 	QString epochText(double jd) { return QString::number(jd, 'f', 9) + QStringLiteral(" JD TDB"); }
 
-	QVariantList equinoctialRows(const orbital_core::FitResult& result)
+	QVariantMap elementRow(QString label, QString unit, orbital_core::OrbitQuantity item)
 	{
-		namespace equ = orbital_core::hazard::equinoctial;
-		namespace cot = orbital_core::cometary;
-		const auto& orbit = *result.orbit;
-		const auto r = orbit.getR(), v = orbit.getV() * Constants::GAUSS_K;
-		equ::Vector6 state;
-		state << r.x, r.y, r.z, v.x, v.y, v.z;
-		const auto elements = equ::fromCartesian(state);
-		if (!elements)
+		return {{"label", label}, {"unit", unit}, {"value", item.value}, {"sigma", item.sigma}};
+	}
+
+	QVariantList equinoctialRows(const orbital_core::OrbitView& view)
+	{
+		const auto& equ = view.heliocentric->equinoctial;
+		if (view.relative ? !view.relative->equinoctial : !equ.available())
 			return {};
-		const auto& uncertainty = result.uncertainty;
-		std::optional<equ::Matrix6> covariance;
-		const auto fromState = equ::cartesianToElementsJacobian(*elements);
-		if (fromState) {
-			if (result.fitEpochOrbit && orbit.epochMjd() == result.fitEpochOrbit->epochMjd() &&
-			    uncertainty.hasStateCovariance()) {
-				covariance = (*fromState * uncertainty.cartesianStateCovariance * fromState->transpose()).eval();
-			} else {
-				cot::Vector6 conventional;
-				conventional << orbit.getPerigee(), orbit.getExcentricity(), orbit.getInclination(),
-				    orbit.getLongitudeOfAscendingNode(), orbit.getArgumentOfPericentre(), orbit.getTrueAnomaly();
-				cot::Matrix6 toState;
-				if (cot::toCartesian(conventional, &toState)) {
-					const equ::Matrix6 fromCometary = *fromState * toState;
-					const auto& cometary = uncertainty.cometaryElementCovariance;
-					if (cometary && cometary->epochJdTdb == orbit.getEpoch() && cometary->covariance.allFinite()) {
-						covariance = (fromCometary * cometary->covariance * fromCometary.transpose()).eval();
-					} else if (uncertainty.hasElementCovariance && uncertainty.elementCovariance.allFinite()) {
-						equ::Matrix6 toCometary = equ::Matrix6::Identity();
-						toCometary(0, 0) = 1.0 - orbit.getExcentricity();
-						toCometary(0, 1) = -orbit.getSemiMajorAxis();
-						const equ::Matrix6 fromConventional = fromCometary * toCometary;
-						covariance =
-						    (fromConventional * uncertainty.elementCovariance * fromConventional.transpose()).eval();
-					}
-				}
-			}
-		}
 		const QStringList labels{"a", "h", "k", "p", "q", QString::fromUtf8("\xce\xbb")};
 		QVariantList rows;
 		for (int i = 0; i < 6; ++i) {
-			const double scale = i == 5 ? Constants::RAD_TO_DEG : 1.0;
-			const double variance = covariance ? (*covariance)(i, i) : std::numeric_limits<double>::quiet_NaN();
-			rows.append(QVariantMap{
-			    {"label", labels[i]},
-			    {"unit", i == 0   ? QStringLiteral("AU")
-			             : i == 5 ? QString::fromUtf8("\xc2\xb0")
-			                      : QString()},
-			    {"value", (*elements)(i)*scale},
-			    {"sigma", std::isfinite(variance) && variance >= 0 ? std::sqrt(variance) * scale
-			                                                       : std::numeric_limits<double>::quiet_NaN()}});
+			const auto item = view.relative ? (*view.relative->equinoctial)[i]
+			                                : orbital_core::OrbitQuantity{equ.values(i), equ.sigmas(i)};
+			const QString unit = i == 0 ? (view.relative ? "km" : "AU") : i == 5 ? "\xc2\xb0" : "";
+			rows.append(elementRow(labels[i], unit, item));
 		}
 		return rows;
+	}
+
+	QVariantMap relativeData(const orbital_core::PlanetocentricOrbit& orbit)
+	{
+		const bool peri = orbit.usePeriapsis();
+		const QString deg = QChar(0xb0);
+		QVariantList elements{elementRow(peri ? "q" : "a", "km", peri ? orbit.q : orbit.a),
+		                      elementRow("e", {}, orbit.e),
+		                      elementRow("i", deg, orbit.inclination),
+		                      elementRow(QChar(0x3a9), deg, orbit.node),
+		                      elementRow(QChar(0x3c9), deg, orbit.periapsis),
+		                      elementRow(peri ? QString(QChar(0x3bd)) : QStringLiteral("M"), deg,
+		                                 peri ? orbit.trueAnomaly : orbit.meanAnomaly)};
+		QVariantList state, sigmas;
+		if (orbit.fitState)
+			for (const auto& item : orbit.fitState->components) {
+				state.append(item.value);
+				sigmas.append(item.sigma);
+			}
+		const QVariantList derived{elementRow("q", "km", orbit.q),
+		                           elementRow("Q", "km", orbit.apocenter),
+		                           elementRow("1/a", "1/km", orbit.inverseA),
+		                           elementRow(SolutionViewModel::tr("Period"), "days", orbit.period),
+		                           elementRow("n", "deg/day", orbit.meanMotion),
+		                           elementRow(SolutionViewModel::tr("True anomaly"), "deg", orbit.trueAnomaly)};
+		return {{"origin", QString::fromLatin1(orbit.origin().data())},
+		        {"dynamics", FormatUtils::relativeDynamics(orbit.dynamics)},
+		        {"elements", elements},
+		        {"derived", derived},
+		        {"state", state},
+		        {"stateSigmas", sigmas},
+		        {"period", orbit.period.value},
+		        {"sigmaPeriod", orbit.period.sigma}};
 	}
 
 	QString formatDiameter(double km, bool meters)
@@ -101,6 +98,13 @@ namespace {
 
 SolutionViewModel::SolutionViewModel(QObject* parent) : QObject(parent) {}
 
+QString SolutionViewModel::initialStateSource() const
+{
+	if (!m_snapshot || !m_snapshot->initial.orbit || m_snapshot->initial.method.empty())
+		return {};
+	return m_snapshot->initial.supplied ? QStringLiteral("file") : QStringLiteral("automatic");
+}
+
 QVariantMap SolutionViewModel::nominalEarthEntry() const
 {
 	if (!m_snapshot || !m_snapshot->nominalEarthEntry)
@@ -124,24 +128,25 @@ QString SolutionViewModel::nominalEarthEntryError() const
 }
 
 bool SolutionViewModel::publish(const orbital_core::FitPipelineResult& result, const QString& directory,
-                                const orbital_core::hazard::PlanetMoidTable& moids)
+                                const orbital_core::hazard::PlanetMoidTable& moids,
+                                const std::optional<orbital_core::OrbitView>& view)
 {
 	if (result.fit.cancelled || !result.fit.orbit)
 		return false;
+	auto prepared = view && view->heliocentric && view->heliocentric->matches(result.fit)
+	                    ? *view
+	                    : orbital_core::makeOrbitView(result, view ? view->requested : orbital_core::OrbitCenter{});
 	m_snapshot = result;
 	m_photometry = orbital_core::photometry::fit(orbital_core::photometry::observations(result.fit).data(),
 	                                             result.effectiveConfig.photometry.asteroidG);
 	m_cometPhotometry = orbital_core::photometry::fitComet(orbital_core::photometry::observations(result.fit).data(),
 	                                                       result.effectiveConfig.photometry);
 	m_moids = moids;
-	m_equinoctialElements = equinoctialRows(result.fit);
 	m_directory = directory;
-	const auto& uncertainty = result.fit.uncertainty;
-	m_orbit.setFromFit(result.fit.orbit, uncertainty.derivedSigmas,
-	                   uncertainty.hasElementCovariance || uncertainty.cometaryElementCovariance.has_value(),
-	                   result.orbitalClass(), result.cometClasses());
+	m_view = std::move(prepared);
+	m_orbit.setFromFit(result, *m_view.heliocentric);
 	m_observations.setResult(result);
-	m_covariance.setResult(result.fit);
+	m_covariance.setResult(result.fit, m_view.heliocentric);
 	m_scene.setOrbit(result.fit.orbit);
 	m_scene.setRelativeSolution(result);
 	const auto observations = result.fittedObservations();
@@ -151,8 +156,81 @@ bool SolutionViewModel::publish(const orbital_core::FitPipelineResult& result, c
 		m_arcDays = (*hi).JD - (*lo).JD;
 	}
 	m_diagnostics.setFromResult(result, m_arcDays);
+	refreshView();
 	emit changed();
 	return true;
+}
+
+QStringList SolutionViewModel::orbitCenters() const
+{
+	QStringList items{tr("Auto")};
+	for (auto body : orbital_core::orbitCenters)
+		items.append(QString::fromLatin1(orbital_core::orbitCenterName(body).data()));
+	return items;
+}
+
+int SolutionViewModel::centerIndex() const
+{
+	if (!m_view.requested)
+		return 0;
+	const auto& bodies = orbital_core::orbitCenters;
+	return 1 + static_cast<int>(std::ranges::find(bodies, *m_view.requested) - bodies.begin());
+}
+
+QString SolutionViewModel::centerName() const
+{
+	return QString::fromLatin1(orbital_core::orbitCenterName(m_view.center()).data());
+}
+
+QStringList SolutionViewModel::orbitLabels() const
+{
+	if (!m_view.relative)
+		return m_orbit.orbitalClasses();
+	const auto e = m_view.relative->e.value;
+	return {centerName(), e < 1 ? tr("Elliptic") : e > 1 ? tr("Hyperbolic") : tr("Parabolic")};
+}
+
+void SolutionViewModel::refreshView()
+{
+	m_relativeOrbit = m_view.relative ? relativeData(*m_view.relative) : QVariantMap{};
+	m_scene.relative()->suggestCenter(m_view.center());
+	m_equinoctialElements = equinoctialRows(m_view);
+	emit centerChanged();
+}
+
+void SolutionViewModel::openRelativeMotion()
+{
+	if (!m_view.relative || !converged() || m_scene.relative()->relativeBusy())
+		return;
+	m_scene.relative()->openCenter(m_view.center());
+	m_scene.setRelativeMode(true);
+	emit relativeMotionRequested();
+}
+
+void SolutionViewModel::selectCenter(int index)
+{
+	if (!m_snapshot || index == centerIndex() || index < 0 ||
+	    index > static_cast<int>(orbital_core::orbitCenters.size()))
+		return;
+	try {
+		orbital_core::OrbitCenter requested;
+		if (index)
+			requested = orbital_core::orbitCenters[index - 1];
+		const bool wasRelative = m_view.relative.has_value();
+		m_view = m_view.withCenter(*m_snapshot, requested);
+		refreshView();
+		if (converged() && !m_directory.isEmpty() && (wasRelative || m_view.relative)) {
+			try {
+				orbital_core::Exporter::updateOrbitView(*m_snapshot, m_directory.toStdWString(), m_view);
+			} catch (const std::exception& ex) {
+				emit centerError(
+				    tr("Orbit displayed, but the report was not updated: %1").arg(QString::fromUtf8(ex.what())));
+			}
+		}
+	} catch (const std::exception& ex) {
+		emit centerChanged();
+		emit centerError(QString::fromUtf8(ex.what()));
+	}
 }
 
 QString SolutionViewModel::designation() const
@@ -208,14 +286,12 @@ double SolutionViewModel::normalizedRms() const
 	return m_snapshot ? m_snapshot->fit.normalizedRms : std::numeric_limits<double>::quiet_NaN();
 }
 
-bool SolutionViewModel::cometary() const
-{
-	return orbital_core::cometary::usesCometaryElements(m_orbit.eccentricity());
-}
+bool SolutionViewModel::cometary() const { return m_view.heliocentric && m_view.heliocentric->cometary; }
 
 bool SolutionViewModel::hasSigmas() const
 {
-	return m_snapshot && (m_snapshot->fit.uncertainty.hasElementCovariance ||
+	return m_snapshot && ((m_view.heliocentric && m_view.heliocentric->classical.hasCovariance()) ||
+	                      m_snapshot->fit.uncertainty.hasElementCovariance ||
 	                      m_snapshot->fit.uncertainty.cometaryElementCovariance.has_value());
 }
 
@@ -227,6 +303,13 @@ double SolutionViewModel::orbitQualityU() const
 QString SolutionViewModel::epochMjd() const
 {
 	return m_snapshot ? QString::number(m_snapshot->fit.orbit->epochMjd(), 'f', 9) : QString();
+}
+
+QString SolutionViewModel::fitEpochMjd() const
+{
+	if (!m_snapshot || !m_snapshot->fit.fitEpochOrbit)
+		return {};
+	return QString::number(m_snapshot->fit.fitEpochOrbit->epochMjd(), 'f', 9);
 }
 
 QString SolutionViewModel::fitEpochUtc() const
@@ -269,32 +352,18 @@ int SolutionViewModel::stationCount() const
 
 QVariantList SolutionViewModel::stateVector() const
 {
-	if (!m_snapshot)
+	if (!m_view.heliocentric || !m_view.heliocentric->cartesian.available())
 		return {};
-	const auto r = m_snapshot->fit.orbit->getR();
-	const auto v = m_snapshot->fit.orbit->getV() * Constants::GAUSS_K;
-	return {r.x, r.y, r.z, v.x, v.y, v.z};
+	const auto& x = m_view.heliocentric->cartesian.values;
+	return {x(0), x(1), x(2), x(3), x(4), x(5)};
 }
 
 QVariantList SolutionViewModel::stateVectorSigmas() const
 {
-	if (!m_snapshot)
+	if (!m_view.heliocentric || !m_view.heliocentric->cartesian.available())
 		return {};
-	const auto& fit = m_snapshot->fit;
-	const bool sameEpoch = fit.orbit && fit.fitEpochOrbit && fit.orbit->getEpoch() == fit.fitEpochOrbit->getEpoch();
-	const auto& uncertainty = fit.uncertainty;
-	const auto* covariance =
-	    fit.orbit && uncertainty.outputStateCovariance &&
-	            uncertainty.outputStateCovarianceEpochJdTdb == fit.orbit->getEpoch()
-	        ? &*uncertainty.outputStateCovariance
-	        : (sameEpoch && uncertainty.hasStateCovariance() ? &uncertainty.cartesianStateCovariance : nullptr);
-	const double nan = std::numeric_limits<double>::quiet_NaN();
-	QVariantList values;
-	for (int i = 0; i < 6; ++i) {
-		const double variance = covariance ? (*covariance)(i, i) : nan;
-		values.append(std::isfinite(variance) && variance >= 0.0 ? std::sqrt(variance) : nan);
-	}
-	return values;
+	const auto& x = m_view.heliocentric->cartesian.sigmas;
+	return {x(0), x(1), x(2), x(3), x(4), x(5)};
 }
 
 bool SolutionViewModel::hasGaiaObservations() const
@@ -513,16 +582,9 @@ QVariantList SolutionViewModel::nonGravParameters() const
 	const double missing = std::numeric_limits<double>::quiet_NaN();
 	const std::array values{model.A1(), model.A2(), model.A3(), model.DT()};
 	std::array sigmas{missing, missing, missing, missing};
-	const auto& covariance = result.uncertainty.fitParameterCovariance;
-	const int dimension = 6 + model.numFitParams();
-	if (result.fitEpochOrbit && covariance.rows() == dimension && covariance.cols() == dimension &&
-	    covariance.allFinite() && !covariance.isZero(0)) {
-		for (int i = 0; i < model.numFitParams(); ++i) {
-			const double variance = covariance(6 + i, 6 + i);
-			if (variance >= 0)
-				sigmas[static_cast<int>(model.fitParameterAt(i))] = std::sqrt(variance);
-		}
-	}
+	if (m_view.heliocentric && m_view.heliocentric->cartesian.hasCovariance())
+		for (int i = 0; i < model.numFitParams(); ++i)
+			sigmas[static_cast<int>(model.fitParameterAt(i))] = m_view.heliocentric->cartesian.sigmas(6 + i);
 	const QStringList labels{"A1", "A2", "A3", "DT"};
 	QVariantList rows;
 	for (int i = 0; i < NonGravModel::maxFitParams; ++i) {

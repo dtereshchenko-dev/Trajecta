@@ -149,14 +149,11 @@ namespace orbital_core::hazard {
 		numerical.exceptions(std::ios::failbit | std::ios::badbit);
 		numerical << document.dump(2) << '\n';
 		numerical.close();
-		const auto exported =
-		    Exporter::save({.objectName = "source",
-		                    .fitResult = &source.fit,
-		                    .observations = source.observations.all,
-		                    .weightProfile = source.effectiveConfig.weightProfile,
-		                    .useWeights = source.effectiveConfig.useWeights,
-		                    .rootDirectory = directory},
-		                   {ExportProduct::OrbitElements, ExportProduct::Observations, ExportProduct::Residuals});
+		auto context = ExportContext::fromFit(source);
+		context.objectName = "source";
+		context.rootDirectory = directory;
+		(void)Exporter::save(context,
+		                     {ExportProduct::OrbitElements, ExportProduct::StateVectors, ExportProduct::Residuals});
 		renderIntervalMonteCarloReport(directory);
 		publishArchive(directory, destination);
 	}

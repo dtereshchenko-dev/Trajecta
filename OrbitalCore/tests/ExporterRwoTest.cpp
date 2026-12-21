@@ -9,7 +9,6 @@
 #include "orbital_core/StateVectors.h"
 #include "fit/FitObservations.h"
 #include "obs/AstrometricResidual.h"
-#include "obs/RwoReader.h"
 #include "obs/ObservatoryCatalog.h"
 
 #include <array>
@@ -23,27 +22,6 @@
 using namespace orbital_core;
 
 namespace {
-	const std::string esaVersionThree =
-	    "version =   3\nerrmod  = 'vfcc17'\nEND_OF_HEADER\n"
-	    " 99942        O C   2004 03 15.10789       1.000E-05 04 06 08.080  1.435E-01    0.612 F   -0.247    0.251 +16 "
-	    "55 "
-	    "04.60  1.000E-01    0.612 F    0.140   -0.070                       o 691      0.43 1 0\n"
-	    " 99942        S S   2020 12 18.97667       1.000E-05 11 30 15.530  1.474E-01    1.000 F    0.182   -0.700 -10 "
-	    "46 "
-	    "20.20  1.000E-01    1.000 F    0.135    0.887 19   R  1.00   0.01   L C51      1.13 1 1\n"
-	    " 99942        S s   2020 12 18.97667 1      -5634.173400000000      -2466.265700000000      "
-	    "-3038.392400000000 "
-	    "C51\n"
-	    " 99942        R c   2005 01 29 00:00:00  28784349.07929   0.59958   0.59958 F     0.00000     0.01857    -1   "
-	    "-1  "
-	    "       0.05  1\n"
-	    " 99942        V c   2005 01 27 23:31:00    548781.78980   1.36040   1.36040 F     0.00000     0.22766    -1   "
-	    "-1  "
-	    "       0.17  1\n"
-	    " 99942        R c   2021 03 11 08:20:00  17057650.31341   0.14990   0.14990 F     0.00000    -0.18525    -14  "
-	    "-14 "
-	    "       1.95  1\n";
-
 	struct RwoRow {
 		double sigmaRa, sigmaDec, biasRa, biasDec, residualRa, residualDec;
 		double chi;
@@ -92,11 +70,12 @@ namespace {
 			parsed.chi = std::stod(tokens.at(tokens.size() - 3));
 			parsed.astSelected = std::stoi(tokens.at(tokens.size() - 2));
 			parsed.magSelected = std::stoi(tokens.back());
-			parsed.magnitude = line.substr(156, 6);
-			if (line.substr(163, 5).find_first_not_of(' ') != std::string::npos)
-				parsed.magSigma = std::stod(line.substr(163, 5));
-			if (line.substr(169, 6).find_first_not_of(' ') != std::string::npos)
-				parsed.magResidual = std::stod(line.substr(169, 6));
+			const auto mag = line.size() - 41;
+			parsed.magnitude = line.substr(mag, 6);
+			if (line.substr(mag + 7, 5).find_first_not_of(' ') != std::string::npos)
+				parsed.magSigma = std::stod(line.substr(mag + 7, 5));
+			if (line.substr(mag + 13, 6).find_first_not_of(' ') != std::string::npos)
+				parsed.magResidual = std::stod(line.substr(mag + 13, 6));
 			result.rows.push_back(parsed);
 		}
 		return result;
@@ -161,16 +140,19 @@ namespace {
 			return row;
 		}
 
-		RwoFile save()
+		std::filesystem::path saveResiduals(OrbitFileFormat format)
 		{
 			ExportContext context;
+			context.format = format;
 			context.objectName = "2020VV";
 			context.fitResult = &fit;
 			context.observations = observations;
 			context.rootDirectory = root;
 			const auto report = Exporter::save(context, {ExportProduct::Residuals});
-			return readRwo(report.directory / "weighted_residuals_rwo.txt");
+			return report.files.at(0);
 		}
+
+		RwoFile save() { return readRwo(saveResiduals(OrbitFileFormat::Oef)); }
 	};
 }  // namespace
 
@@ -190,62 +172,6 @@ TEST_F(ExporterRwoTest, PreservesAllElevenEsaAssignmentsInsteadOfStationRules)
 	EXPECT_NEAR(result.rms, std::sqrt(5.0 / 2.0), 5e-6);
 }
 
-TEST_F(ExporterRwoTest, RovingVvRoundTripPreservesPositionWithoutSatelliteSubstitution)
-{
-	fit.residuals.add(addObservation("247", 0.8));
-	observations.back().note2 = 'V';
-	observations.back().rovingObserver = obs::RovingObserver{15.123456789, -28.765432109, 1520.345};
-	ExportContext context;
-	context.objectName = "2020VV";
-	context.fitResult = &fit;
-	context.observations = observations;
-	context.rootDirectory = root;
-	const auto report = Exporter::save(context, {ExportProduct::Residuals});
-	std::ifstream file(report.directory / "weighted_residuals_rwo.txt");
-	const std::string text{std::istreambuf_iterator<char>(file), {}};
-	EXPECT_NE(text.find(" O V "), std::string::npos);
-	EXPECT_NE(text.find(" O v "), std::string::npos);
-	EXPECT_EQ(text.find(" S S "), std::string::npos);
-	EXPECT_EQ(text.find(" S s "), std::string::npos);
-	std::string error;
-	const auto records = obs::RwoReader{}.read(text, error);
-	ASSERT_EQ(records.size(), 1u) << error;
-	ASSERT_TRUE(records[0].rovingObserver);
-	EXPECT_EQ(records[0].rovingObserver, observations[0].rovingObserver);
-	EXPECT_FALSE(records[0].isSatellite);
-	EXPECT_EQ(records[0].obsCode, "247");
-
-	std::istringstream lines(text);
-	std::string native, line;
-	while (std::getline(lines, line))
-		if (!line.starts_with("!"))
-			native += line + '\n';
-	const auto plain = obs::RwoReader{}.read(native, error);
-	ASSERT_EQ(plain.size(), 1u) << error;
-	ASSERT_TRUE(plain[0].rovingObserver);
-	EXPECT_DOUBLE_EQ(plain[0].rovingObserver->longitudeDeg, 15.123457);
-	EXPECT_DOUBLE_EQ(plain[0].rovingObserver->latitudeDeg, -28.765432);
-	EXPECT_DOUBLE_EQ(plain[0].rovingObserver->heightMeters, 1520.3);
-	EXPECT_EQ(plain[0].importedFit->selected, records[0].importedFit->selected);
-
-	const auto continuation = native.find(" O v ");
-	ASSERT_NE(continuation, std::string::npos);
-	std::string mismatched = native;
-	const auto station = mismatched.find("247", continuation);
-	ASSERT_NE(station, std::string::npos);
-	mismatched.replace(station, 3, "270");
-	EXPECT_TRUE(obs::RwoReader{}.read(mismatched, error).empty());
-	EXPECT_FALSE(error.empty());
-	EXPECT_TRUE(obs::RwoReader{}.read(native.substr(0, native.rfind('\n', native.size() - 2) + 1), error).empty());
-	EXPECT_FALSE(error.empty());
-	std::string wrongPosition = text;
-	const auto longitude = wrongPosition.find("15.123457");
-	ASSERT_NE(longitude, std::string::npos);
-	wrongPosition.replace(longitude, 9, "16.123457");
-	EXPECT_TRUE(obs::RwoReader{}.read(wrongPosition, error).empty());
-	EXPECT_FALSE(error.empty());
-}
-
 TEST_F(ExporterRwoTest, RovingExportRequiresTerrestrialCoordinates)
 {
 	fit.residuals.add(addObservation("247", 0.8));
@@ -254,215 +180,173 @@ TEST_F(ExporterRwoTest, RovingExportRequiresTerrestrialCoordinates)
 	EXPECT_THROW(save(), std::invalid_argument);
 }
 
-TEST_F(ExporterRwoTest, WesternRovingLongitudePreservesPrecisionAndOriginalSign)
+TEST_F(ExporterRwoTest, ExportsRovingPositionWithEastLongitude)
 {
 	fit.residuals.add(addObservation("247", 0.8));
 	observations.back().note2 = 'V';
 	observations.back().rovingObserver = obs::RovingObserver{-122.123456789, 48.6233, 506.0};
-	ExportContext context;
-	context.objectName = "2020VV";
-	context.fitResult = &fit;
-	context.observations = observations;
-	context.rootDirectory = root;
-	const auto report = Exporter::save(context, {ExportProduct::Residuals});
-	std::ifstream file(report.directory / "weighted_residuals_rwo.txt");
-	const std::string text{std::istreambuf_iterator<char>(file), {}};
-	EXPECT_NE(text.find("237.876543"), std::string::npos);
-	std::string error;
-	const auto records = obs::RwoReader{}.read(text, error);
-	ASSERT_EQ(records.size(), 1u) << error;
-	EXPECT_EQ(records[0].rovingObserver, observations[0].rovingObserver);
-	std::istringstream lines(text);
-	std::string native, line;
-	while (std::getline(lines, line))
-		if (!line.starts_with("!"))
-			native += line + '\n';
-	const auto plain = obs::RwoReader{}.read(native, error);
-	ASSERT_EQ(plain.size(), 1u) << error;
-	ASSERT_TRUE(plain[0].rovingObserver);
-	EXPECT_DOUBLE_EQ(plain[0].rovingObserver->longitudeDeg, 237.876543);
+	std::ifstream file(saveResiduals(OrbitFileFormat::Oef));
+	for (std::string line; std::getline(file, line);) {
+		if (!line.starts_with(" 2020VV") || line.at(13) != 'v')
+			continue;
+		std::istringstream fields(line.substr(33));
+		double longitude, latitude, height;
+		std::string station;
+		ASSERT_TRUE(fields >> longitude >> latitude >> height >> station);
+		EXPECT_DOUBLE_EQ(longitude, 237.876543);
+		EXPECT_DOUBLE_EQ(latitude, 48.6233);
+		EXPECT_DOUBLE_EQ(height, 506.0);
+		EXPECT_EQ(station, observations.front().obsCode);
+		return;
+	}
+	FAIL() << "Missing roving position";
 }
 
-TEST_F(ExporterRwoTest, NativeVersionTwoRoundTripsRadarAndObserverGeometry)
+TEST_F(ExporterRwoTest, ReadableResidualsPreserveSelectionAndRejectedMeasurements)
 {
-	fit.residuals.add(addObservation("C51", 0.12));
-	observations.back().isSatellite = true;
-	observations.back().note2 = 'E';
-	const Vec3D position(1200, -2500, 3100);
-	observations.back().satelliteOffsetEclAu = Convertors::ecvToEcl(position / 149597870.7, Constants::EARTH_INCL);
+	const auto selected = addObservation("703", 0.0002);
+	const auto rejected = addObservation("G37", 0.08);
+	auto last = addObservation("G37", 0.04);
+	observations.back().JD = observations[1].JD;
+	last.jd = rejected.jd;
+	fit.residuals.add(selected);
+	fit.residuals.add(last);
+	fit.allResiduals.add(selected);
+	fit.allResiduals.add(rejected);
+	fit.allResiduals.add(last);
+	fit.keptObsIndices = {0, 2};
+	const auto result = readRwo(saveResiduals(OrbitFileFormat::Readable));
+	ASSERT_EQ(result.rows.size(), 3u);
+	EXPECT_EQ(result.rows[0].astSelected, 1);
+	EXPECT_DOUBLE_EQ(result.rows[0].residualRa, selected.dRA_arcsec);
+	EXPECT_DOUBLE_EQ(result.rows[0].residualDec, selected.dDEC_arcsec);
+	EXPECT_EQ(result.rows[1].astSelected, 0);
+	EXPECT_DOUBLE_EQ(result.rows[1].residualRa, rejected.dRA_arcsec);
+	EXPECT_DOUBLE_EQ(result.rows[1].residualDec, rejected.dDEC_arcsec);
+	EXPECT_DOUBLE_EQ(result.rows[1].sigmaRa, 0.08);
+	EXPECT_EQ(result.rows[2].astSelected, 1);
+	EXPECT_DOUBLE_EQ(result.rows[2].residualRa, last.dRA_arcsec);
+	EXPECT_DOUBLE_EQ(result.rows[2].sigmaRa, 0.04);
+}
+
+TEST_F(ExporterRwoTest, RejectsMismatchedSelectionEvenWithCompleteDiagnostics)
+{
+	const auto first = addObservation("703", 0.2);
+	const auto second = addObservation("F51", 0.5);
+	fit.allResiduals.add(first);
+	fit.allResiduals.add(second);
+	fit.residuals.add(first);
+	fit.keptObsIndices = {0, 1};
+	EXPECT_THROW(saveResiduals(OrbitFileFormat::Readable), std::invalid_argument);
+
+	fit.residuals.add(second);
+	fit.keptObsIndices = {0};
+	EXPECT_THROW(saveResiduals(OrbitFileFormat::Oef), std::invalid_argument);
+}
+
+TEST_F(ExporterRwoTest, ReadableDatesPreserveObservationPrecision)
+{
+	const std::array<double, 3> seconds = {18534.096, 18534.123456, 86399.99};
+	const Vec3D positionKm(-5634.1734, 2466.2657, -3038.3924);
+	for (std::size_t i = 0; i < seconds.size(); ++i) {
+		auto residual = addObservation(i == 1 ? "C51" : "703", 0.5);
+		auto& obs = observations.back();
+		obs.isSatellite = i == 1;
+		if (obs.isSatellite)
+			obs.satelliteOffsetEclAu = Convertors::ecvToEcl(positionKm / 149597870.7, Constants::EARTH_INCL);
+		obs.hasSplitUtc = true;
+		obs.utcMjdDay = i == 2 ? 59153 : 59139;
+		obs.utcSecondsOfDay = seconds[i];
+		obs.JD = 2400000.5 + obs.utcMjdDay + seconds[i] / 86400.0;
+		obs.timeScale = time::Scale::UTC;
+		obs.timeAccuracyDays = i == 2 ? 1e-6 : 1e-6 / 86400.0;
+		obs.hasTimeAccuracy = i == 2;
+		residual.jd = obs.epochJdTdb();
+		fit.residuals.add(residual);
+	}
+	std::ifstream file(saveResiduals(OrbitFileFormat::Readable));
+	std::size_t i = 0;
+	std::size_t accuracyColumn = std::string::npos;
+	for (std::string line; std::getline(file, line);) {
+		if (!line.starts_with(" 2020VV"))
+			continue;
+		ASSERT_LT(i, seconds.size());
+		const auto dateStart = line.find("2020 ");
+		ASSERT_NE(dateStart, std::string::npos);
+		std::istringstream row(line.substr(dateStart));
+		int year = 0, month = 0;
+		double day = 0.0, accuracy = 0.0;
+		row >> year >> month >> day;
+		ASSERT_TRUE(row);
+		const auto dateLength = static_cast<std::size_t>(row.tellg());
+		row >> accuracy;
+		ASSERT_TRUE(row);
+		EXPECT_EQ(year, 2020);
+		EXPECT_NEAR(accuracy, observations[i].timeAccuracyDays, observations[i].timeAccuracyDays * 0.001);
+		if (i < 2) {
+			EXPECT_EQ(month, 10);
+			EXPECT_NEAR((day - 17.0) * 86400.0, seconds[i], 0.0000005);
+		} else {
+			EXPECT_EQ(month, 11);
+			EXPECT_DOUBLE_EQ(day, 1.0);
+		}
+		const auto column = line.find_first_not_of(' ', dateStart + dateLength);
+		if (accuracyColumn == std::string::npos)
+			accuracyColumn = column;
+		EXPECT_EQ(column, accuracyColumn);
+		if (observations[i].isSatellite) {
+			std::string continuation;
+			ASSERT_TRUE(std::getline(file, continuation));
+			EXPECT_EQ(continuation.substr(dateStart, dateLength), line.substr(dateStart, dateLength));
+			std::istringstream fields(continuation.substr(dateStart + dateLength));
+			int unit;
+			double x, y, z;
+			std::string station;
+			ASSERT_TRUE(fields >> unit >> x >> y >> z >> station);
+			EXPECT_EQ(unit, 1);
+			EXPECT_NEAR(x, positionKm.x, 1e-9);
+			EXPECT_NEAR(y, positionKm.y, 1e-9);
+			EXPECT_NEAR(z, positionKm.z, 1e-9);
+			EXPECT_EQ(station, observations[i].obsCode);
+		}
+		++i;
+	}
+	EXPECT_EQ(i, seconds.size());
+}
+
+TEST_F(ExporterRwoTest, ReadableExportRetainsRadarObservation)
+{
 	ObsNode radar;
-	radar.hasSplitUtc = true;
-	radar.utcMjdDay = 59165;
-	radar.utcSecondsOfDay = 49319.9712;
-	radar.JD = 2400000.5 + (radar.utcMjdDay + radar.utcSecondsOfDay / 86400.0);
+	radar.JD = 2459165.6;
 	radar.obsCode = "251";
 	radar.radar.emplace();
 	radar.radar->transmitter = "253";
 	radar.radar->frequencyHz = 8.56e9;
-	radar.radar->delaySeconds = obs::RadarMeasurement{123.456, 2e-6};
-	radar.radar->dopplerHz = obs::RadarMeasurement{-73.25, 0.05};
+	radar.radar->delaySeconds = obs::RadarMeasurement{123.456789123456, 2e-6};
 	observations.push_back(radar);
 	Residual residual{};
 	residual.radar.emplace();
-	residual.radar->delaySeconds = Residual::RadarChannel{123.456, 123.456001, -1e-6, 2e-6};
-	residual.radar->dopplerHz = Residual::RadarChannel{-73.25, -73.3, 0.05, 0.05};
-	residual.radar->chiSquared = 1.25;
+	residual.radar->delaySeconds = Residual::RadarChannel{123.456789123456, 123.4, 0.056789123456, 2e-6};
 	fit.residuals.add(residual);
-	fit.keptObsIndices = {0, 1};
-	ExportContext context;
-	context.objectName = "99942";
-	context.fitResult = &fit;
-	context.observations = observations;
-	context.rootDirectory = root;
-	const auto report = Exporter::save(context, {ExportProduct::Residuals});
-	ASSERT_EQ(report.files.size(), 1u);
-	EXPECT_FALSE(std::filesystem::exists(report.directory / "radar_residuals.csv"));
-	std::ifstream input(report.files[0]);
-	const std::string text(std::istreambuf_iterator<char>(input), {});
-	EXPECT_TRUE(text.starts_with("version =   2"));
-	EXPECT_NE(text.find(" S S "), std::string::npos);
-	EXPECT_EQ(text.find(" S E "), std::string::npos);
-	EXPECT_NE(text.find("Radar range/range rate (km or km/d)"), std::string::npos);
-	std::istringstream headerLines(text);
-	int headers = 0;
-	for (std::string line; std::getline(headerLines, line);) {
-		if (!line.starts_with("! Design"))
+	fit.keptObsIndices = {0};
+	std::ifstream lines(saveResiduals(OrbitFileFormat::Readable));
+	for (std::string line; std::getline(lines, line);) {
+		if (!line.starts_with(" 2020VV"))
 			continue;
-		EXPECT_EQ(line.find("K T N"), 11u);
-		EXPECT_EQ(line.find("YYYY"), 17u);
-		if (++headers == 1) {
-			EXPECT_EQ(line.find("HH MM"), 50u);
-			EXPECT_EQ(line.find("sDD"), 103u);
-		} else {
-			EXPECT_EQ(line.find("TRX"), 99u);
-			EXPECT_EQ(line.find("RCX"), 103u);
-		}
+		std::istringstream fields(line.substr(39));
+		double range, accuracy, sigma, bias, residualKm;
+		char forced;
+		std::string transmitter, receiver;
+		ASSERT_TRUE(fields >> range >> accuracy >> sigma >> forced >> bias >> residualKm >> transmitter >> receiver);
+		constexpr double kmPerSecond = 299792.458 / 2;
+		EXPECT_NEAR(range, radar.radar->delaySeconds->value * kmPerSecond, 5.1e-6);
+		EXPECT_NEAR(sigma, radar.radar->delaySeconds->sigma * kmPerSecond, 5.1e-6);
+		EXPECT_NEAR(residualKm, residual.radar->delaySeconds->residual * kmPerSecond, 5.1e-6);
+		EXPECT_EQ(transmitter, radar.radar->transmitter);
+		EXPECT_EQ(receiver, radar.obsCode);
+		return;
 	}
-	EXPECT_EQ(headers, 2);
-	obs::RwoReader reader;
-	std::string error;
-	const auto parsed = reader.read(text, error);
-	ASSERT_TRUE(error.empty()) << error;
-	ASSERT_EQ(parsed.size(), 3u);
-	EXPECT_TRUE(parsed[0].isSatellite);
-	EXPECT_EQ(parsed[0].technique, obs::Technique::Occultation);
-	EXPECT_NEAR(parsed[0].offsetX * 149597870.7, position.x, 1e-7);
-	EXPECT_NEAR(parsed[0].offsetY * 149597870.7, position.y, 1e-7);
-	EXPECT_NEAR(parsed[0].offsetZ * 149597870.7, position.z, 1e-7);
-	ASSERT_TRUE(parsed[1].radar && parsed[2].radar);
-	for (const auto i : {1, 2}) {
-		EXPECT_TRUE(parsed[i].hasSplitUtc);
-		EXPECT_EQ(parsed[i].utcMjdDay, radar.utcMjdDay);
-		EXPECT_DOUBLE_EQ(parsed[i].utcSecondsOfDay, radar.utcSecondsOfDay);
-		EXPECT_DOUBLE_EQ(parsed[i].jd, radar.JD);
-	}
-	EXPECT_EQ(parsed[1].radar->transmitter, "253");
-	EXPECT_EQ(parsed[2].obsCode, "251");
-	EXPECT_DOUBLE_EQ(parsed[1].radar->delaySeconds->value, 123.456);
-	EXPECT_DOUBLE_EQ(parsed[2].radar->dopplerHz->value, -73.25);
-	EXPECT_DOUBLE_EQ(parsed[2].radar->frequencyHz, 8.56e9);
-	EXPECT_FALSE(parsed[2].radar->frequencyIsReference);
-	std::string native;
-	std::istringstream lines(text);
-	for (std::string line; std::getline(lines, line);)
-		if (!line.starts_with("! OC_RADAR"))
-			native += line + '\n';
-	const auto nativeParsed = reader.read(native, error);
-	ASSERT_TRUE(error.empty()) << error;
-	EXPECT_TRUE(nativeParsed[2].radar->frequencyIsReference);
-	EXPECT_NEAR(nativeParsed[2].radar->dopplerHz->value * 8.56e9, -73.25, 5e-6);
-	auto broken = text;
-	const auto pos = broken.find(" S s ");
-	ASSERT_NE(pos, std::string::npos);
-	broken[pos + 3] = 'v';
-	EXPECT_TRUE(reader.read(broken, error).empty());
-	EXPECT_FALSE(error.empty());
-}
-
-TEST_F(ExporterRwoTest, GaiaAstrometryAndPhotocenterSurviveExportAndReload)
-{
-	struct RestoreEphemeris {
-		IEphemerisSource* previous{getDefaultEphemerisSource()};
-
-		~RestoreEphemeris() { setDefaultEphemerisSource(previous); }
-	} restore;
-
-	DE440Source ephemeris;
-	ASSERT_TRUE(ephemeris.isAvailable());
-	setDefaultEphemerisSource(&ephemeris);
-	for (int i = 0; i < 3; ++i) {
-		fit.residuals.add(addObservation("258", 0.12));
-		auto& observation = observations.back();
-		observation.isSatellite = true;
-		observation.astrometricConvention = obs::AstrometricConvention::GaiaFpr;
-		observation.satelliteOffsetEclAu = Vec3D(0.001, 0.002, 0.003);
-	}
-	fit.keptObsIndices = {0, 1, 2};
-	ExportContext context;
-	context.objectName = "28751";
-	context.fitResult = &fit;
-	context.observations = observations;
-	context.rootDirectory = root;
-	context.gaiaPhotocenterRadiusKm = 0.75;
-	const auto report = Exporter::save(context, {ExportProduct::Residuals});
-	ASSERT_EQ(report.files.size(), 1u);
-	const auto loaded = loadObservations(report.files.front());
-	ASSERT_EQ(loaded.all.size(), 3u);
-	ASSERT_TRUE(loaded.gaiaPhotocenterRadiusKm);
-	EXPECT_DOUBLE_EQ(*loaded.gaiaPhotocenterRadiusKm, 0.75);
-	for (const auto& observation : loaded.all)
-		EXPECT_EQ(observation.astrometricConvention, obs::AstrometricConvention::GaiaFpr);
-}
-
-TEST_F(ExporterRwoTest, ReadsEsaVersionThreeWithoutLosingRadarOrObserverPositions)
-{
-	obs::RwoReader reader;
-	std::string error;
-	const auto parsed = reader.read(esaVersionThree, error);
-	ASSERT_TRUE(error.empty()) << error;
-	ASSERT_EQ(parsed.size(), 5u);
-	EXPECT_EQ(parsed[0].objectName, "99942");
-	EXPECT_EQ(parsed[0].obsCode, "691");
-	EXPECT_NEAR(parsed[0].raRad, Convertors::raToRadians(4, 6, 8.080), 1e-15);
-	EXPECT_NEAR(parsed[0].rmsRaArcsec, 0.612, 1e-15);
-	ASSERT_TRUE(parsed[0].importedFit);
-	EXPECT_TRUE(parsed[0].importedFit->selected);
-	EXPECT_DOUBLE_EQ(parsed[0].importedFit->bias1, -0.247);
-	ASSERT_TRUE(parsed[1].isSatellite);
-	EXPECT_EQ(parsed[1].offsetUnits, obs::OffsetUnits::Km);
-	EXPECT_DOUBLE_EQ(parsed[1].offsetX, -5634.1734);
-	EXPECT_DOUBLE_EQ(parsed[1].offsetY, -2466.2657);
-	EXPECT_DOUBLE_EQ(parsed[1].offsetZ, -3038.3924);
-	EXPECT_EQ(parsed[1].obsCode, "C51");
-	ASSERT_TRUE(parsed[2].radar && parsed[3].radar && parsed[4].radar);
-	EXPECT_EQ(parsed[2].radar->transmitter, "251");
-	EXPECT_EQ(parsed[2].obsCode, "251");
-	EXPECT_EQ(parsed[4].radar->transmitter, "253");
-	EXPECT_EQ(parsed[4].obsCode, "253");
-	EXPECT_TRUE(parsed[3].radar->frequencyIsReference);
-	constexpr double cKmSec = Constants::AU_PER_DAY * Constants::AU_IN_METERS / 1000.0 / 86400.0;
-	EXPECT_NEAR(parsed[2].radar->delaySeconds->value * cKmSec / 2, 28784349.07929, 1e-8);
-	EXPECT_NEAR(parsed[3].radar->dopplerHz->value * -cKmSec * 86400 / 2, 548781.78980, 1e-9);
-	EXPECT_NEAR(parsed[3].radar->dopplerHz->sigma * cKmSec * 86400 / 2, 1.36040, 1e-12);
-}
-
-TEST_F(ExporterRwoTest, RejectsUnknownRadarAliasesAndMismatchedRwoVersions)
-{
-	obs::RwoReader reader;
-	std::string error;
-	auto unknownStation = esaVersionThree;
-	const auto station = unknownStation.find("-14");
-	ASSERT_NE(station, std::string::npos);
-	unknownStation.replace(station, 3, "-99");
-	EXPECT_TRUE(reader.read(unknownStation, error).empty());
-	EXPECT_NE(error.find("-99"), std::string::npos);
-	EXPECT_NE(error.find("RADCODE.dat"), std::string::npos);
-	for (char version : {'2', '4'}) {
-		auto invalid = esaVersionThree;
-		invalid[12] = version;
-		EXPECT_TRUE(reader.read(invalid, error).empty());
-		EXPECT_FALSE(error.empty());
-	}
+	FAIL() << "Missing radar measurement";
 }
 
 TEST_F(ExporterRwoTest, RadarAliasesResolveToOneCanonicalCatalogRecord)
@@ -634,6 +518,7 @@ TEST_F(ExporterRwoTest, PhotometryPreservesAdesBandSigmaAndFullPrecisionH)
 	}
 
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2020VV";
 	context.fitResult = &fit;
 	context.observations = observations;
@@ -666,6 +551,7 @@ TEST_F(ExporterRwoTest, CometResidualsUseCometLawAndDoNotClassifyUnknownMagnitud
 		fit.residuals.add(row);
 	}
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2020VV";
 	context.fitResult = &fit;
 	context.observations = observations;
@@ -762,6 +648,7 @@ TEST_F(ExporterRwoTest, CometPhotometryIncludesAstrometricallyRejectedMeasuremen
 		}
 	}
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2020VV";
 	context.fitResult = &fit;
 	context.observations = observations;
@@ -790,6 +677,7 @@ TEST_F(ExporterRwoTest, CometPhotometricOutliersRemainInTheirComponentMean)
 		fit.residuals.add(row);
 	}
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2020VV";
 	context.fitResult = &fit;
 	context.observations = observations;
@@ -875,53 +763,14 @@ TEST_F(ExporterRwoTest, RefusesToInventMissingFitWeights)
 	EXPECT_THROW((void)save(), std::runtime_error);
 }
 
-TEST_F(ExporterRwoTest, PreservesSmallSigmasAndOriginalAdesMetadata)
+TEST_F(ExporterRwoTest, PreservesSmallSigmas)
 {
-	auto residual = addObservation("F51", 0.0000123456789);
-	fit.residuals.add(residual);
-	auto& observation = observations.front();
-	observation.astCat = "Gaia3E-original";
-	observation.adesProgramCode = "abc";
-	observation.notes = "quoted \"note\"";
-	observation.hasRmsTime = true;
-	observation.rmsTimeSec = 0.123456789;
-	observation.rmsCorr = -0.1234567;
-	observation.nuclearMagnitude = true;
-	ExportContext context;
-	context.objectName = "2020VV";
-	context.fitResult = &fit;
-	context.observations = observations;
-	context.rootDirectory = root;
-	const auto exported = Exporter::save(context, {ExportProduct::Residuals});
-	std::ifstream input(exported.directory / "weighted_residuals_rwo.txt");
-	const std::string text(std::istreambuf_iterator<char>(input), {});
-	obs::RwoReader reader;
-	std::string error;
-	const auto restored = reader.read(text, error);
-	ASSERT_TRUE(error.empty()) << error;
-	ASSERT_EQ(restored.size(), 1u);
-	EXPECT_EQ(restored.front().astCat, observation.astCat);
-	EXPECT_EQ(restored.front().notes, observation.notes);
-	EXPECT_DOUBLE_EQ(restored.front().raRad, observation.RA);
-	EXPECT_DOUBLE_EQ(restored.front().rmsRaArcsec, observation.rmsRaArcsec);
-	EXPECT_DOUBLE_EQ(restored.front().rmsCorr, observation.rmsCorr);
-	EXPECT_DOUBLE_EQ(restored.front().rmsTimeSec, observation.rmsTimeSec);
-	ASSERT_TRUE(restored.front().nuclearMagnitude.has_value());
-	EXPECT_TRUE(*restored.front().nuclearMagnitude);
-	std::istringstream lines(text);
-	std::string native;
-	for (std::string line; std::getline(lines, line);)
-		if (!line.starts_with("! OC_INPUT"))
-			native += line + '\n';
-	const auto standard = reader.read(native, error);
-	ASSERT_TRUE(error.empty()) << error;
-	EXPECT_GT(standard.front().rmsRaArcsec, 0);
-	EXPECT_NEAR(standard.front().rmsRaArcsec, observation.rmsRaArcsec, 5e-8);
-	auto corrupted = text;
-	const auto version = corrupted.find("\"v\":1");
-	ASSERT_NE(version, std::string::npos);
-	corrupted[version + 4] = '2';
-	EXPECT_TRUE(reader.read(corrupted, error).empty());
+	constexpr double sigma = 0.0000123456789;
+	fit.residuals.add(addObservation("F51", sigma));
+	const auto result = save();
+	ASSERT_EQ(result.rows.size(), 1u);
+	EXPECT_NEAR(result.rows.front().sigmaRa, sigma, 5e-8);
+	EXPECT_NEAR(result.rows.front().sigmaDec, sigma, 5e-8);
 }
 
 TEST_F(ExporterRwoTest, RejectsInvalidSnapshotRatherThanFallingBackToRules)
@@ -930,48 +779,6 @@ TEST_F(ExporterRwoTest, RejectsInvalidSnapshotRatherThanFallingBackToRules)
 	row.astrometricWeight->sigmaRaArcsec = 0.0;
 	fit.residuals.add(row);
 	EXPECT_THROW((void)save(), std::runtime_error);
-}
-
-TEST_F(ExporterRwoTest, HistoricalEpochPreservesPhysicalInstantAndSubmittedScale)
-{
-	getExecutableDir() = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "data";
-	for (const auto& [epoch, scale] :
-	     {std::pair{2426323.692360, time::Scale::UT1}, std::pair{2438942.75, time::Scale::UTC}}) {
-		observations.clear();
-		fit.residuals = {};
-		auto residual = addObservation("690", 1.0);
-		auto& observation = observations.front();
-		observation.JD = epoch;
-		observation.timeScale = scale;
-		residual.jd = observation.epochJdTdb();
-		fit.residuals.add(residual);
-		ExportContext context;
-		context.objectName = "1862";
-		context.fitResult = &fit;
-		context.observations = observations;
-		context.rootDirectory = root;
-		const auto exported = Exporter::save(context, {ExportProduct::Residuals});
-		std::ifstream input(exported.directory / "weighted_residuals_rwo.txt");
-		const std::string text(std::istreambuf_iterator<char>(input), {});
-		std::string error;
-		const auto restored = obs::RwoReader{}.read(text, error);
-		ASSERT_TRUE(error.empty()) << error;
-		ASSERT_EQ(restored.size(), 1u);
-		EXPECT_DOUBLE_EQ(restored[0].jd, epoch);
-		EXPECT_EQ(restored[0].timeScale, scale);
-		std::istringstream lines(text);
-		std::string native;
-		for (std::string line; std::getline(lines, line);)
-			if (!line.starts_with("! OC_INPUT"))
-				native += line + '\n';
-		const auto standard = obs::RwoReader{}.read(native, error);
-		ASSERT_TRUE(error.empty()) << error;
-		ASSERT_EQ(standard.size(), 1u);
-		EXPECT_EQ(standard[0].timeScale, time::Scale::UT1);
-		const double expectedTt = time::toMjdTt(time::mjdFromJd(epoch), scale);
-		const double standardTt = time::toMjdTt(time::mjdFromJd(standard[0].jd), standard[0].timeScale);
-		EXPECT_NEAR((standardTt - expectedTt) * 86400., 0., .4321);
-	}
 }
 
 TEST_F(ExporterRwoTest, EmptyEffectiveSelectionIsNotWrittenAsAllIncluded)
@@ -991,20 +798,14 @@ TEST_F(ExporterRwoTest, LongObjectNamesAndTinyPhotometricErrorsDoNotPreventSavin
 	row.helioDistAu = row.geoDistAu = 1.0;
 	fit.residuals.add(row);
 	ExportContext context;
+	context.format = OrbitFileFormat::Oef;
 	context.objectName = "2I/Borisov";
 	context.fitResult = &fit;
 	context.observations = observations;
 	context.rootDirectory = root;
 	const auto exported = Exporter::save(context, {ExportProduct::Residuals});
-	std::ifstream input(exported.directory / "weighted_residuals_rwo.txt");
-	const std::string text(std::istreambuf_iterator<char>(input), {});
-	obs::RwoReader reader;
-	std::string error;
-	const auto restored = reader.read(text, error);
-	ASSERT_TRUE(error.empty()) << error;
-	ASSERT_EQ(restored.size(), 1u);
-	EXPECT_EQ(restored.front().objectName, context.objectName);
-	EXPECT_DOUBLE_EQ(restored.front().rmsMag, .0001);
+	ASSERT_EQ(exported.files.size(), 1u);
+	EXPECT_GT(std::filesystem::file_size(exported.files.front()), 0u);
 }
 
 TEST(ResidualWeightReport, PreservesCorrelatedTimingMetric)

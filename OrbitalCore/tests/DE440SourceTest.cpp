@@ -3,13 +3,14 @@
 #include "orbital_core/RuntimeData.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/forces/EihRelativity.h"
-#include "orbital_core/forces/EarthJ2.h"
+#include "orbital_core/forces/EarthZonalHarmonics.h"
 #include "orbital_core/forces/SunJ2.h"
 #include "orbital_core/forces/SunGravity.h"
 #include "orbital_core/perturbations/PlanetaryPerturbations.h"
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -85,6 +86,35 @@ TEST_F(DE440SourceTest, IsAvailableWithFile)
 		GTEST_SKIP() << "DE440 file not found";
 	EXPECT_TRUE(source->isAvailable());
 	EXPECT_EQ(source->name(), "DE440");
+	EXPECT_EQ(source->version(), 440);
+	EXPECT_LT(source->startJd(), 2451545.0);
+	EXPECT_GT(source->endJd(), 2451545.0);
+}
+
+TEST(DE441SourceTest, ExplicitLongKernelCoversDistantEpochs)
+{
+	const char* path = std::getenv("TRAJECTA_TEST_DE441");
+	if (!path || !*path)
+		GTEST_SKIP() << "Set TRAJECTA_TEST_DE441 to a DE441 direct-access kernel";
+	DE440Source source(path);
+	ASSERT_TRUE(source.isAvailable());
+	EXPECT_EQ(source.version(), 441);
+	EXPECT_EQ(source.name(), "DE441");
+	for (double jd : {source.startJd() + 1.0, 2451545.0, 4280000.0, source.endJd() - 1.0}) {
+		SCOPED_TRACE(jd);
+		const auto state = source.queryJD(EphemerisPlanet::Mars, jd);
+		EXPECT_TRUE(std::isfinite(state.R.x));
+		EXPECT_GT(state.R.magnitude(), 1.0);
+	}
+	// JPL Horizons, Mars barycenter relative to the Sun, ECLIPJ2000, JD 4280000 TDB.
+	const auto distant = source.queryJD(EphemerisPlanet::Mars, 4280000.0);
+	EXPECT_NEAR(distant.R.x, -1.546084979943675, 3e-12);
+	EXPECT_NEAR(distant.R.y, -0.5984286277782841, 3e-12);
+	EXPECT_NEAR(distant.R.z, 0.008041476892861344, 3e-12);
+	EXPECT_NEAR(distant.V.x, 0.005102935265060169, 3e-13);
+	EXPECT_NEAR(distant.V.y, -0.01168945712560752, 3e-13);
+	EXPECT_NEAR(distant.V.z, -0.0003037851470869326, 3e-13);
+	EXPECT_THROW(source.queryJD(EphemerisPlanet::Mars, source.endJd() + 1.0), EphemerisError);
 }
 
 TEST_F(DE440SourceTest, OutOfCoverageQueriesFailInsteadOfReturningZeroStates)
@@ -387,10 +417,10 @@ TEST_F(DE440SourceTest, EarthEncounterTraceWithExplicitOriginConversion)
 	const Vec3D expectedRelativistic(7.96710732699091634e-12, 2.823323567840220308e-12, 3.39526183271393626e-15);
 	EXPECT_LT((relativistic - expectedRelativistic).magnitude(), 2.0e-18);
 
-	Vec3D earthJ2;
-	ocf::EarthJ2{}.evaluate(ctx, earthJ2, dadr, dadv);
-	const Vec3D expectedEarthJ2(-4.71733490587118050e-15, 3.12210868382546784e-14, 3.69696738421058433e-14);
-	EXPECT_LT((earthJ2 - expectedEarthJ2).magnitude(), 3.0e-16);
+	Vec3D earthZonals;
+	ocf::EarthZonalHarmonics{}.evaluate(ctx, earthZonals, dadr, dadv);
+	const Vec3D expectedEarthZonals(-4.71733490587118050e-15, 3.12210868382546784e-14, 3.69696738421058433e-14);
+	EXPECT_LT((earthZonals - expectedEarthZonals).magnitude(), 3.0e-16);
 }
 
 TEST_F(DE440SourceTest, PositionReturnsEclipticCoordinates)

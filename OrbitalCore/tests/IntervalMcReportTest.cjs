@@ -94,6 +94,8 @@ test('target selects a matching basemap including polar and empty planetary repo
   assert.equal(R.mapProfile('Earth', [{ latitude_deg: 86 }]).kind, 'grid');
   assert.match(R.mapProfile('Moon', []).url, /Moon\/EQ\/LRO_WAC_Mosaic_Global/);
   assert.equal(R.mapProfile('Moon', [{ latitude_deg: 89.9 }]).kind, 'wmts');
+  assert.equal(R.mapProfile('Moon', [], 'MOON_PA_DE441').kind, 'grid');
+  assert.match(R.mapProfile('Moon', [], 'MOON_PA_DE441').reason, /principal-axis coordinates/);
   assert.match(R.mapProfile('Mars', []).url, /Mars\/EQ\/Mars_Viking_MDIM21/);
   assert.equal(R.mapProfile('Neptune', []).kind, 'grid');
   assert.equal(R.mapProfile('unknown', []).kind, 'grid');

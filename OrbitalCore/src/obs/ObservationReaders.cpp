@@ -4,7 +4,6 @@
 
 #include "AdesParser.h"
 #include "obs/Mpc80ColumnReader.h"
-#include "obs/RwoReader.h"
 
 namespace orbital_core::obs {
 
@@ -12,10 +11,8 @@ namespace orbital_core::obs {
 	{
 		static const ades::AdesReader ades;
 		static const Mpc80ColumnReader mpc80;
-		static const RwoReader rwo;
 		static const std::vector<const IObservationReader*> readers = {
 		    &ades,
-		    &rwo,
 		    &mpc80,
 		};
 		return readers;

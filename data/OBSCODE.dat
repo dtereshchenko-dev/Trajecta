@@ -2171,6 +2171,7 @@ O55 101.85450 0.999100 +0.042381 Telok Kemang Observatory, Port Dickson
 O56 101.45456 0.967528 +0.252097 Jaichalad-Pailin Observatory
 O57 102.63094 0.957811 +0.286532 ROP KKN Observatory
 O58 101.45413 0.967528 +0.252097 SSTAC, Pak Chong
+O59 101.04503 0.902011 +0.431159 JNU Sino-French 1-meter telescope
 O68 105.33090 0.793121 +0.607347 LW-2, NAOC-Zhongwei
 O72 106.33476 0.672017 +0.738399 OWL-Net, Songino
 O75 107.05180 0.672284 +0.738151 ISON-Hureltogoot Observatory
@@ -2372,6 +2373,7 @@ U81 243.61514 0.827367 +0.560037 CS3-Trojan Station, Landers
 U82 243.61519 0.827368 +0.560036 CS3-Palmer Divide Station, Landers
 U83 243.57311 0.841238 +0.53938 Mount Laguna Observatory
 U86 244.53556 0.857900 +0.512937 BOOTES-5, Bajo California
+U90 248.40011 0.849450 +0.526507 Kitt Peak, Nicholas U. Mayall Telescope
 U91 246.30486 0.791059 +0.610084 BURSST, Beryl
 U92 251.83000 0.827059 +0.560862 Astrottica Network USA2, Pie Town
 U93 246.28761 0.791740 +0.609209 Skygems Dreamscope Utah, Beryl Junction
@@ -2577,7 +2579,9 @@ X26 295.57233 0.852247 -0.521566 NAOS, Alta Gracia
 X27 289.20081 0.865545 -0.499828 SARA-CT
 X28 289.98828 0.887329 -0.460106 CHILE1/ODC, Atacama
 X29 299.13761 0.840299 -0.540322 Observatorio Astronomico Municipal de Funes
+X30 289.20417 0.862286 -0.505212 Janus Sud, La Canelilla
 X31 299.47934 0.850485 -0.524263 Galileo Galilei Observatory, Oro Verde
+X32 287.81839 0.774886 -0.630074 Southern Carina Observatory, Villarrica
 X33 299.99039 0.998647 -0.051941 OARU, Manaus
 X38 301.13711 0.825648 -0.562299 Observatorio Pueyrredon, La Lonja
 X39 301.1378 0.82615 -0.56158 Observatorio Antares, Pilar

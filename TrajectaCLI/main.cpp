@@ -1,4 +1,5 @@
 #include "orbital_core/ObservationSet.h"
+#include "orbital_core/InitialOrbitFile.h"
 #include <utility>
 #include "hazard/LovCoordinateChart.h"
 #include "NBodyPropagator.h"
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <initializer_list>
 #include <iostream>
 #include <locale>
 #include <memory>
@@ -71,6 +73,7 @@ namespace {
 		double obsMcAltitudeKm = 0.0;
 		std::filesystem::path obsMcOutput;
 		double outputEpochMjdOverride = 0.0;
+		orbital_core::OrbitCenter center;
 		std::vector<double> stateAtMjd;
 	};
 
@@ -233,6 +236,8 @@ namespace {
 		   << "  --obs-policy extension|all       Initial final-fit mask (default: all)\n"
 		   << "  --weight-profile vfcc17|uniform Astrometric sigmas (uniform: 0.5 arcsec; default: vfcc17)\n"
 		   << "  --epoch <mjd>                     Output epoch (TDB) for elements and sigmas\n"
+		   << "  --center <body>                   Element center: auto (default), Sun, Moon,\n"
+		   << "                                    Mercury through Neptune, or Pluto\n"
 		   << "  --time-sigma <sec>                Timing-uncertainty term: ADES rmsTime\n"
 		   << "                                    where reported, this value elsewhere\n"
 		   << "                                    (0 = reported only, 1 = customary\n"
@@ -323,7 +328,17 @@ namespace {
 					opt.cfg.weightProfile = parseWeightProfile(requireValue(i, arg));
 				else if (arg == "--epoch")
 					opt.outputEpochMjdOverride = std::stod(requireValue(i, arg));
-				else if (arg == "--observer-sigmas")
+				else if (arg == "--center") {
+					const auto name = lower(requireValue(i, arg));
+					opt.center.reset();
+					if (name != "auto") {
+						for (auto body : orbital_core::orbitCenters)
+							if (lower(orbital_core::orbitCenterName(body)) == name)
+								opt.center = body;
+						if (!opt.center)
+							throw std::invalid_argument("--center: unknown body '" + name + "'");
+					}
+				} else if (arg == "--observer-sigmas")
 					opt.cfg.obsWeighting.useObserverSigmas = true;
 				else if (arg == "--no-observer-sigmas")
 					opt.cfg.obsWeighting.useObserverSigmas = false;
@@ -513,6 +528,7 @@ namespace {
 		}
 
 		orbital_core::FitPipelineInput input{observations, std::nullopt};
+		input.initialOrbit = orbital_core::readInitialOrbitForObservations(opt.input);
 		if (opt.outputEpochMjdOverride > 0.0) {
 			input.outputEpochJdTdb = opt.outputEpochMjdOverride + 2400000.5;
 			std::cout << "[Astrometry] output epoch forced to MJD " << std::fixed << std::setprecision(6)
@@ -529,7 +545,7 @@ namespace {
 		return result;
 	}
 
-	void printSummary(const orbital_core::FitPipelineResult& result)
+	void printSummary(const orbital_core::FitPipelineResult& result, const orbital_core::OrbitView& view)
 	{
 		std::cout << std::fixed << std::setprecision(12);
 		std::cout << "IOD winner: " << result.initial.method << '\n';
@@ -559,13 +575,55 @@ namespace {
 			return;
 		}
 
+		std::cout << std::defaultfloat << std::setprecision(17);
+		std::cout << "Center: " << (view.relative ? view.relative->origin() : "Sun")
+		          << (view.requested ? " (manual)" : " (auto)") << "; ECLM J2000; epoch MJD " << orbit->epochMjd()
+		          << " TDB\n";
 		std::cout << std::setprecision(15);
-		std::cout << "a = " << orbit->getSemiMajorAxis() << " AU\n";
-		std::cout << "e = " << orbit->getExcentricity() << '\n';
-		std::cout << "i = " << Convertors::radiansToDegrees(orbit->getInclination()) << " deg\n";
-		std::cout << "Omega = " << Convertors::radiansToDegrees(orbit->getLongitudeOfAscendingNode()) << " deg\n";
-		std::cout << "omega = " << Convertors::radiansToDegrees(orbit->getArgumentOfPericentre()) << " deg\n";
-		std::cout << "M = " << Convertors::radiansToDegrees(orbit->getMeanAnomaly()) << " deg\n";
+		if (view.relative) {
+			const auto& o = *view.relative;
+			const auto print = [](const char* name, orbital_core::OrbitQuantity x, const char* unit) {
+				if (!std::isfinite(x.value))
+					return;
+				std::cout << name << " = " << x.value << unit;
+				if (std::isfinite(x.sigma))
+					std::cout << "  sigma = " << x.sigma << unit;
+				std::cout << '\n';
+			};
+			if (o.usePeriapsis())
+				print("q", o.q, " km");
+			else
+				print("a", o.a, " km");
+			print("e", o.e, "");
+			print("i", o.inclination, " deg");
+			print("Omega", o.node, " deg");
+			print("omega", o.periapsis, " deg");
+			if (o.usePeriapsis())
+				print("nu", o.trueAnomaly, " deg");
+			else
+				print("M", o.meanAnomaly, " deg");
+			print("Period", o.period, " days");
+			const auto& dynamics = o.dynamics;
+			std::cout << "Two-body energy: " << dynamics.energyKm2PerS2() << " km^2/s^2\n"
+			          << "Binding status (two-body): " << dynamics.bindingStatus() << '\n'
+			          << "Hill radius: " << dynamics.hillRadiusKm() << " km\n"
+			          << "Distance / Hill radius: " << dynamics.hillRatio() << '\n';
+		} else {
+			std::cout << std::fixed;
+			const bool parabolic = orbit->getType() == OrbitType::Parabolic;
+			if (parabolic)
+				std::cout << "q = " << orbit->getPerigee() << " AU\n";
+			else
+				std::cout << "a = " << orbit->getSemiMajorAxis() << " AU\n";
+			std::cout << "e = " << orbit->getExcentricity() << '\n';
+			std::cout << "i = " << Convertors::radiansToDegrees(orbit->getInclination()) << " deg\n";
+			std::cout << "Omega = " << Convertors::radiansToDegrees(orbit->getLongitudeOfAscendingNode()) << " deg\n";
+			std::cout << "omega = " << Convertors::radiansToDegrees(orbit->getArgumentOfPericentre()) << " deg\n";
+			if (parabolic)
+				std::cout << "nu = " << Convertors::radiansToDegrees(orbit->getTrueAnomaly()) << " deg\n";
+			else
+				std::cout << "M = " << Convertors::radiansToDegrees(orbit->getMeanAnomaly()) << " deg\n";
+		}
 
 		const NonGravModel& ng = result.fit.finalNonGrav;
 		if (ng.enabled()) {
@@ -862,19 +920,36 @@ void printForceModel(const CliOptions& opt, const orbital_core::FitPipelineResul
 	          << (opt.debias ? result.observations.preparation->biasTable.string() : std::string("<none>")) << '\n';
 	const NonGravModel& ng = result.fit.finalNonGrav;
 	std::cout << "[ForceModel] nonGrav=" << (ng.enabled() ? "on" : "off") << '\n';
+}
 
-	if (result.fit.uncertainty.hasElementCovariance || result.fit.uncertainty.cometaryElementCovariance.has_value()) {
-		const auto& sg = result.fit.uncertainty.derivedSigmas;
-		constexpr double deg = Constants::RAD_TO_DEG;
-		std::cout << "[Sigma] 1-sigma at the output epoch (a,q,Q in AU; angles in deg)" << '\n'
-		          << std::scientific << std::setprecision(4) << "[Sigma]   a    " << sg.sigma_a << "   e    "
-		          << sg.sigma_e << "   q    " << sg.sigma_q << "   Q    " << sg.sigma_Q << '\n'
-		          << "[Sigma]   i    " << sg.sigma_i * deg << "   node " << sg.sigma_Om * deg << "   peri "
-		          << sg.sigma_w * deg << "   M    " << sg.sigma_M * deg << '\n'
-		          << "[Sigma]   n    " << sg.sigma_n * deg << "   P    " << sg.sigma_P << "   Tp   " << sg.sigma_Tp
-		          << "   1/a  " << sg.sigma_inv_a << '\n'
-		          << std::defaultfloat;
-	}
+void printHeliocentricSigmas(const orbital_core::Uncertainty& uncertainty)
+{
+	if (!uncertainty.hasElementCovariance && !uncertainty.cometaryElementCovariance)
+		return;
+	const auto row = [](std::initializer_list<std::pair<std::string_view, double>> fields) {
+		bool first = true;
+		for (const auto& [name, value] : fields) {
+			if (!std::isfinite(value))
+				continue;
+			std::cout << (first ? "[Sigma]   " : "   ") << std::left << std::setw(5) << name << std::right << value;
+			first = false;
+		}
+		if (!first)
+			std::cout << '\n';
+	};
+	const auto& sg = uncertainty.derivedSigmas;
+	constexpr double deg = Constants::RAD_TO_DEG;
+	const bool hasMeanAnomaly = std::isfinite(sg.sigma_M);
+	std::cout << "[Sigma] 1-sigma at the output epoch ("
+	          << (std::isfinite(sg.sigma_Q) ? "a,q,Q in AU" : "distances in AU") << "; angles in deg)\n"
+	          << std::scientific << std::setprecision(4);
+	row({{"a", sg.sigma_a}, {"e", sg.sigma_e}, {"q", sg.sigma_q}, {"Q", sg.sigma_Q}});
+	row({{"i", sg.sigma_i * deg},
+	     {"node", sg.sigma_Om * deg},
+	     {"peri", sg.sigma_w * deg},
+	     {hasMeanAnomaly ? "M" : "nu", (hasMeanAnomaly ? sg.sigma_M : sg.sigma_nu) * deg}});
+	row({{"n", sg.sigma_n * deg}, {"P", sg.sigma_P}, {"Tp", sg.sigma_Tp}, {"1/a", sg.sigma_inv_a}});
+	std::cout << std::defaultfloat;
 }
 
 void printStateAt(const CliOptions& opt, const orbital_core::FitPipelineResult& result)
@@ -934,8 +1009,11 @@ int main(int argc, char* argv[])
 		setDefaultAsteroidSource(&sb441);
 
 		const auto result = runPipeline(opt);
-		printSummary(result);
+		const auto view = orbital_core::makeOrbitView(result, opt.center);
+		printSummary(result, view);
 		printForceModel(opt, result, sb441.isAvailable());
+		if (!view.relative)
+			printHeliocentricSigmas(result.fit.uncertainty);
 		if (!result.fit.orbit || !result.fit.converged) {
 			std::cerr << "TrajectaCLI: fit did not converge";
 			switch (result.fit.selectionStatus) {
@@ -959,20 +1037,7 @@ int main(int argc, char* argv[])
 
 		std::filesystem::path solutionDirectory;
 		{
-			const auto& observations = result.observations;
-			orbital_core::ExportContext exportContext;
-			exportContext.objectName =
-			    observations.objectName.empty() ? observations.source.stem().string() : observations.objectName;
-			exportContext.fitResult = &result.fit;
-			exportContext.nominalEarthEntry = result.nominalEarthEntry ? &*result.nominalEarthEntry : nullptr;
-			exportContext.nominalEarthEntryError = result.nominalEarthEntryError;
-			exportContext.observations = observations.all;
-			exportContext.gaiaPhotocenterRadiusKm = observations.gaiaPhotocenterRadiusKm;
-			exportContext.weightProfile = opt.cfg.weightProfile;
-			exportContext.useWeights = opt.cfg.useWeights;
-			exportContext.cometPhotometry = result.usesCometPhotometry();
-			exportContext.photometry = result.effectiveConfig.photometry;
-			const auto exportReport = orbital_core::Exporter::save(exportContext, {orbital_core::ExportProduct::All});
+			const auto exportReport = orbital_core::Exporter::saveSolution(result, {}, {}, view);
 			solutionDirectory = exportReport.directory;
 			std::cout << "Fit export written to: " << exportReport.directory.string() << '\n';
 		}

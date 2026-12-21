@@ -4,6 +4,7 @@
 #include "fit/OrbitFitOutput.h"
 #include "fit/OrbitFitSolver.h"
 #include "orbital_core/DE440Source.h"
+#include "orbital_core/Types.h"
 #include "logger/Logger.h"
 #include <iomanip>
 #include <stdexcept>
@@ -24,7 +25,9 @@ namespace {
 			if (!enabled)
 				return;
 			const auto stats = DE440Source::getCacheStats();
-			LOG_INFO << "[DE440 cache] hits=" << stats.hits << " misses=" << stats.misses
+			const auto* source = getDefaultEphemerisSource();
+			const auto name = source && source->isAvailable() ? source->name() : "Planetary ephemeris";
+			LOG_INFO << '[' << name << " cache] hits=" << stats.hits << " misses=" << stats.misses
 			         << " evictions=" << stats.evictions << " hitRate=" << std::fixed << std::setprecision(2)
 			         << stats.hitRate() * 100.0 << "%"
 			         << " total=" << stats.totalLookups();

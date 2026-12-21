@@ -27,30 +27,25 @@ namespace orbital_core::uncertainty {
 
 	std::optional<CovarianceDiagnostics> describeCovariance(const FitResult& result, CovarianceBasis basis)
 	{
-		if (!result.fitEpochOrbit)
+		auto estimate =
+		    result.estimate(basis == CovarianceBasis::Cartesian ? SolutionEpoch::Fit : SolutionEpoch::Output);
+		if (!estimate.orbit || !estimate.covariance.size())
 			return std::nullopt;
-		const int n = 6 + result.finalNonGrav.numFitParams();
-		const auto& uncertainty = result.uncertainty;
 		CovarianceDiagnostics out;
-		const auto& full = uncertainty.fitParameterCovariance;
-		if (full.rows() == n && full.cols() == n && full.allFinite() && !full.isZero(0.0))
-			out.covariance = full;
-		else if (n == 6 && uncertainty.hasStateCovariance())
-			out.covariance = uncertainty.cartesianStateCovariance;
-		else
-			return std::nullopt;
 		if (basis == CovarianceBasis::Equinoctial) {
 #ifdef ORBITAL_CORE_HAZARD_AVAILABLE
-			auto chart = hazard::makeEquinoctialLovChart(*result.fitEpochOrbit, out.covariance, result.finalNonGrav);
+			auto chart = hazard::makeEquinoctialLovChart(*estimate.orbit, estimate.covariance, result.finalNonGrav);
 			if (!chart.valid)
 				return std::nullopt;
 			out.covariance = std::move(chart.coordinateCovariance);
 #else
 			return std::nullopt;
 #endif
+		} else {
+			out.covariance = std::move(estimate.covariance);
 		}
-		out.epochMjdTdb = result.fitEpochOrbit->epochMjd();
-		out.objectiveScale = uncertainty.covarianceObjectiveScale;
+		out.epochMjdTdb = estimate.orbit->epochMjd();
+		out.objectiveScale = result.uncertainty.covarianceObjectiveScale;
 		out.spectrum = covarianceSpectrum(out.covariance);
 		return out;
 	}

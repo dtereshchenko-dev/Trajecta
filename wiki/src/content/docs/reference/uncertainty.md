@@ -3,7 +3,7 @@ title: Uncertainty and interpretation
 description: Fit covariance, uncertainty propagation and interpretation of results.
 ---
 
-An orbit fit produces a nominal solution and a covariance matrix. The matrix
+An orbit fit estimates a nominal state and, where possible, its covariance. The matrix
 describes how uncertainties in the fitted parameters vary together, based on
 the measurements, weights and model used in the fit. Trajecta uses it to
 estimate uncertainties in orbital elements, ephemerides and close approaches,
@@ -33,9 +33,11 @@ scaled covariance = factor × formal covariance
 
 When the inputs are invalid or `n ≤ p`, the implementation uses a factor of
 1. The factor is applied to the covariance, not directly to its standard
-deviations. Both formal and scaled matrices are available in `covariance.txt`;
-the scaled covariance is used for the solution diagnostics and calculations
-described below. **COV scale** in the interface displays this factor.
+deviations. **COV scale** in the interface displays this factor. The
+[orbit reports](../formats/#orbit-solution) contain the scaled covariance
+used for the diagnostics and calculations below. Do not apply the factor
+again. A separate Core export, `covariance.txt`, can include both formal
+and scaled matrices.
 
 ## Reading the matrix
 
@@ -58,16 +60,26 @@ uses AU and AU/day. When available, the equinoctial view shows `a`, `h`, `k`,
 `p`, `q` and `λ`; the matrix displays `λ` in degrees. Fitted
 non-gravitational parameters appear alongside the orbital parameters.
 
-The matrix view is associated with the **fit epoch** shown above it. The
-orbital elements displayed elsewhere can instead use a different output epoch.
-Compare covariances only after checking their epoch, coordinate basis and units.
+The matrix tab is always heliocentric. Check **Epoch** when changing basis:
+
+| Basis | Epoch | Where to find the same covariance |
+| --- | --- | --- |
+| Cartesian state | Fit epoch | `orbit_cartesian.txt` |
+| Equinoctial elements | Output epoch | `orbit_equinoctial.txt` when exported |
+
+For another centre, [`orbit_planetocentric.txt`](../formats/#planetocentric-report)
+uses the same epoch convention. The centre's ephemeris state is treated as
+known. Subtracting it changes the Cartesian vector but introduces no extra
+covariance. The conversion to km and km/s rescales the corresponding rows
+and columns, including cross-covariances with fitted parameters.
 
 **Weak direction** is the eigenvector associated with the largest eigenvalue
 of the covariance in the selected basis; **Weak σ** is its square root. Its
 components depend on the basis and units, so they should not be compared as
 unit-independent measures of the contribution of each parameter. In the
-equinoctial weak-direction calculation, `λ` uses radians even though the
-displayed covariance matrix uses degrees.
+equinoctial weak-direction calculation on this tab, `λ` uses radians even
+though the displayed covariance matrix uses degrees. The mode tables in
+the text reports use the printed parameter units, including degrees.
 
 ## Propagation to another epoch
 
@@ -82,11 +94,13 @@ C(t)  ≈ A(t) C₀ A(t)ᵀ
 For a six-parameter fit, `A` contains the state transition matrix. When the fit
 includes non-gravitational parameters, it also contains the corresponding
 sensitivities, so their cross-covariances contribute to the propagated state.
-Transformations from Cartesian state to orbital elements use the appropriate
-local Jacobian as well. The detailed solution view shows the resulting
-one-standard-deviation values for the output Cartesian state and available
-derived quantities at that same output epoch. These are distinct from the
-fit-epoch matrix in the covariance view.
+For a different output epoch, Trajecta propagates the nominal state and
+the variational equations together. It then applies the local Jacobian for
+each element set at that epoch, using the relative state for a non-solar
+centre. This gives the element covariance and its 1σ uncertainties. A
+singular transformation can leave a particular element covariance unavailable
+even when the Cartesian covariance is usable. Missing uncertainties do not
+mean zero uncertainty.
 
 This describes the local behaviour around the nominal trajectory. A strongly
 nonlinear encounter can distort an uncertainty region beyond what one linear

@@ -87,7 +87,9 @@ headers. The `relativity` value is `full_eih`, `sun_outer_eih` or `off`.
 ### `events`
 
 Each element is one reported nominal encounter. Distances are measured from
-the centre of the named body.
+the [ephemeris origin](../dynamics/#orbit-centre-and-binding), not the surface.
+Earth and the Moon have separate centres. For Mars, Jupiter, Saturn, Uranus
+and Neptune, the origin is the system barycentre.
 
 | Field | Meaning |
 | --- | --- |

@@ -12,6 +12,8 @@
 namespace orbital_core::hazard {
 
 	struct LovCoordinateChart {
+		// Nominal coordinates remain available without a usable covariance.
+		// Only a valid chart can be used to trace a line of variation.
 		Eigen::VectorXd nominalCoordinates;
 		FitParameterCovariance coordinateCovariance;
 		NonGravModel nonGrav;

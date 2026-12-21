@@ -74,6 +74,11 @@ assessment of lunar impact probability.
 
 Lunar imagery: LRO WAC mosaic, NASA / GSFC / ASU / USGS.
 
+With DE441, lunar surface coordinates use the DE441 principal-axis (PA) frame,
+not mean-Earth map coordinates. Reports identify the frame and disable lunar
+surface imagery to avoid misplacing crossings on a map. With DE440, the lunar
+coordinates use the ME421-aligned frame.
+
 ## Read the results
 
 Open **Runs** and select a calculation. Check the requested and completed

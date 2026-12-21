@@ -337,9 +337,10 @@
   const onlineImagery = data.options.basemap === 'esri_imagery' && !data.options.offline;
   let imageryFailed = false,
     imageryAdded = false;
+  const imageryUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false';
   const imagery = onlineImagery
     ? L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false',
+        imageryUrl,
         {
           pane: 'online-imagery',
           maxZoom: 22,
@@ -603,6 +604,9 @@
     map,
     L,
     palette,
+    tiles: data.tiles,
+    imageryUrl: onlineImagery ? imageryUrl : null,
+    terrain: data.terrain ?? null,
     choose,
     load: async () => {
       const run = runs[selection],

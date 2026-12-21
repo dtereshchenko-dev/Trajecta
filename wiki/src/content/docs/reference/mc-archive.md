@@ -35,8 +35,11 @@ For an object with both calculations, the working folder contains:
       maps/                       # when map output is produced
 ```
 
-The `work` directory contains dated source-solution exports, including OEF
-files when available.
+The `work` directory contains the dated [heliocentric reports](../formats/#heliocentric-reports)
+and `residuals.txt` for the MC source fit. Use these files to check the
+solution used by that run if the object has since been refitted. Atmospheric
+MC reads `H` from the archived `orbit_cartesian.txt` when available, not
+from the current fit.
 
 The contents depend on the run and its completion status. For example, a
 failed preparation or map export need not produce every file shown. The MC

@@ -10,6 +10,8 @@ BaseDialog {
     required property SolutionViewModel solution
     required property var elementRows
     property bool equinoctial: false
+    readonly property var relative: solution.relativeOrbit
+    readonly property bool centered: relative.origin !== undefined
     title: qsTr("Nominal orbital parameters")
     acceptText: qsTr("Close")
     width: Math.min(1000, parent ? parent.width - 56 : 1000)
@@ -36,12 +38,12 @@ BaseDialog {
                 Layout.fillWidth: true
                 spacing: 16
                 InlineValue { label: qsTr("Epoch"); value: dialog.solution.epochMjd; unit: "MJD TDB" }
-                CustomText { text: "ECLM J2000"; secondary: true; font.pixelSize: 10; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
+                CustomText { text: (dialog.relative.origin || qsTr("Sun")) + " · ECLM J2000"; secondary: true; font.pixelSize: 10; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                SectionHeading { title: dialog.equinoctial ? qsTr("Equinoctial elements") : dialog.solution.cometary ? qsTr("Cometary elements") : qsTr("Keplerian elements"); Layout.fillWidth: true }
+                SectionHeading { title: dialog.equinoctial ? qsTr("Equinoctial elements") : !dialog.centered && dialog.solution.cometary ? qsTr("Cometary elements") : qsTr("Keplerian elements"); Layout.fillWidth: true }
                 ParameterTable {
                     objectName: "full-precision-elements"
                     Layout.fillWidth: true
@@ -50,12 +52,19 @@ BaseDialog {
                     selectableValues: true
                     rows: dialog.elementRows.map(row => ({
                         label: row.label, value: UI.fullPrecision(row.value), unit: row.unit,
-                        sigma: dialog.equinoctial || dialog.solution.hasSigmas ? UI.sigma(row.sigma) : "\u2014"
+                        sigma: dialog.centered || dialog.equinoctial || dialog.solution.hasSigmas ? UI.sigma(row.sigma) : "\u2014"
                     }))
                 }
             }
-            DerivedOrbitParameters { orbit: dialog.solution.orbit; hasSigmas: dialog.solution.hasSigmas; Layout.fillWidth: true }
-            CartesianStateTable { values: dialog.solution.stateVector; sigmas: dialog.solution.stateVectorSigmas; Layout.fillWidth: true }
+            DerivedOrbitParameters { orbit: dialog.solution.orbit; relativeRows: dialog.relative.derived || []; hasSigmas: dialog.solution.hasSigmas; Layout.fillWidth: true }
+            CartesianStateTable {
+                visible: values.length > 0
+                epoch: dialog.solution.fitEpochMjd
+                values: dialog.centered ? dialog.relative.state : dialog.solution.stateVector
+                sigmas: dialog.centered ? dialog.relative.stateSigmas : dialog.solution.stateVectorSigmas
+                centered: dialog.centered
+                Layout.fillWidth: true
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 12

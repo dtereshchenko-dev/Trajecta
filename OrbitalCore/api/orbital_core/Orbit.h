@@ -7,6 +7,7 @@
 #include "orbital_core/StateVectors.h"
 #include <cassert>
 #include <memory>
+#include <optional>
 
 class ORBITAL_CORE_API Orbit {
    public:
@@ -155,6 +156,7 @@ namespace orbital_core {
 	// interstellar designations take precedence over the NEO orbital groups.
 	[[nodiscard]] ORBITAL_CORE_API OrbitalClass orbitalClassification(const Orbit& orbit,
 	                                                                  std::string_view designation) noexcept;
+	[[nodiscard]] ORBITAL_CORE_API std::optional<double> jupiterTisserandParameter(const Orbit& orbit) noexcept;
 	[[nodiscard]] ORBITAL_CORE_API CometOrbitClasses cometOrbitClasses(const Orbit& orbit,
 	                                                                   std::string_view designation) noexcept;
 }  // namespace orbital_core

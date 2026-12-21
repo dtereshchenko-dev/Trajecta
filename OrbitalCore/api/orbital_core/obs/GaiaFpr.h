@@ -19,6 +19,7 @@ namespace orbital_core::obs {
 		std::vector<GaiaFprObservation> observations;
 		GaiaFprSource source{GaiaFprSource::Archive};
 		std::string notice;
+		std::string response;
 	};
 
 	// Cache is used only after an unavailable network, never for an invalid response.

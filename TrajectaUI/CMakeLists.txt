@@ -98,6 +98,7 @@ set(CLIENT_SOURCES
     src/features/orbit/RelativeMotionModel.h src/features/orbit/RelativeMotionModel.cpp
     src/features/settings/CalculationSettingsModel.h src/features/settings/CalculationSettingsModel.cpp
     src/features/settings/DataSourcesModel.h src/features/settings/DataSourcesModel.cpp
+    src/features/settings/PlanetaryDownload.h src/features/settings/PlanetaryDownload.cpp
     src/features/settings/Sb441Download.h src/features/settings/Sb441Download.cpp
     src/features/settings/ObservatoryUpdate.h src/features/settings/ObservatoryUpdate.cpp
     src/features/settings/EarthPckUpdate.h src/features/settings/EarthPckUpdate.cpp
@@ -334,6 +335,11 @@ target_link_libraries(TrajectaUI PRIVATE
     OrbitalCore
     StrewnCore
 )
+
+if(MSVC)
+    target_link_libraries(TrajectaUI PRIVATE delayimp)
+    target_link_options(TrajectaUI PRIVATE "/DELAYLOAD:OrbitalCore.dll")
+endif()
 
 # Updating the DLL need not relink the UI when its import library is unchanged.
 if(WIN32)

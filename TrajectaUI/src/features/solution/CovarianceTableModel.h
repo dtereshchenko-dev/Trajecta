@@ -4,7 +4,8 @@
 #include <QQmlEngine>
 #include <QVariantList>
 #include <QVariantMap>
-#include <orbital_core/uncertainty/CovarianceDiagnostics.h>
+#include <memory>
+#include <orbital_core/OrbitProjections.h>
 
 class CovarianceTableModel : public QAbstractTableModel {
 	Q_OBJECT
@@ -31,7 +32,8 @@ class CovarianceTableModel : public QAbstractTableModel {
 	QVariant data(const QModelIndex& index, int role) const override;
 	QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
 	QHash<int, QByteArray> roleNames() const override;
-	void setResult(const orbital_core::FitResult& result);
+	void setResult(const orbital_core::FitResult& result,
+	               std::shared_ptr<const orbital_core::OrbitProjections> projections);
 
 	bool correlation() const { return m_correlation; }
 
@@ -41,9 +43,9 @@ class CovarianceTableModel : public QAbstractTableModel {
 
 	void setEquinoctial(bool value);
 
-	bool equinoctialAvailable() const { return m_equ.has_value(); }
+	bool equinoctialAvailable() const { return m_projections && m_projections->equinoctial.hasCovariance(); }
 
-	int dimension() const { return static_cast<int>(m_matrix.rows()); }
+	int dimension() const { return m_projections ? static_cast<int>(projection().covariance.rows()) : 0; }
 
 	QStringList labels() const { return m_labels; }
 
@@ -65,13 +67,18 @@ class CovarianceTableModel : public QAbstractTableModel {
 	void selectionChanged();
 
    private:
-	using Diagnostics = orbital_core::uncertainty::CovarianceDiagnostics;
-	const Diagnostics* diagnostics() const;
+	using Spectrum = std::optional<orbital_core::uncertainty::CovarianceSpectrum>;
+	const orbital_core::OrbitProjection& projection() const;
+
+	const Spectrum& spectrum() const
+	{
+		return m_equinoctial ? m_projections->equinoctialSpectrumRadians : m_projections->cartesian.spectrum;
+	}
+
 	void rebuild();
 	double rho(int row, int column) const;
-	orbital_core::FitParameterCovariance m_matrix;
-	std::optional<Diagnostics> m_car;
-	std::optional<Diagnostics> m_equ;
+	std::shared_ptr<const orbital_core::OrbitProjections> m_projections;
+	double m_objectiveScale{};
 	QStringList m_labels;
 	QStringList m_units;
 	QStringList m_nonGravLabels;

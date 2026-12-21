@@ -462,6 +462,9 @@ QString RiskMonitorViewModel::warning() const
 		return {};
 	const auto& r = *m_runs[m_selectedRun].result;
 	QStringList parts;
+	if (r.bodyFixedFrame == "MOON_PA_DE441")
+		parts << tr(
+		    "Lunar coordinates use DE441 principal axes, not mean-Earth map coordinates; surface imagery is disabled.");
 	if (r.cancelled)
 		parts << tr("Cancelled: partial result.");
 	if (r.completed != r.config.samples)

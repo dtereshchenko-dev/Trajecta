@@ -5,8 +5,10 @@
 #include <QString>
 #include <QStringList>
 
-#include "orbital_core/Orbit.h"
-#include "orbital_core/uncertainty/DerivedSigmas.h"
+namespace orbital_core {
+	struct FitPipelineResult;
+	struct OrbitProjections;
+}  // namespace orbital_core
 
 // Cached orbit values used by the workspace. Angles and their sigmas are in degrees.
 class OrbitModel : public QObject {
@@ -47,13 +49,7 @@ class OrbitModel : public QObject {
 	explicit OrbitModel(QObject* parent = nullptr);
 	~OrbitModel() override;
 
-	// Single mutator.  `derivedSigmas` may be empty (default-constructed
-	// DerivedSigmas{}); pass `hasDerivedSigmas = false` to suppress the
-	// sigma readouts on fits without computed covariance.
-	void setFromFit(const Orbit_p& orbit, const orbital_core::uncertainty::DerivedSigmas& derivedSigmas,
-	                bool hasDerivedSigmas,
-	                orbital_core::OrbitalClass orbitalClass = orbital_core::OrbitalClass::Unknown,
-	                orbital_core::CometOrbitClasses cometClasses = {});
+	void setFromFit(const orbital_core::FitPipelineResult& result, const orbital_core::OrbitProjections& projections);
 
 	void clear();
 

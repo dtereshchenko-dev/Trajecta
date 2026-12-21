@@ -160,7 +160,7 @@ Rectangle {
                 const viewportWidth = view.width
                 const viewportHeight = view.height
                 const sign = modelData === "L1" ? 1 : -1
-                return view.mapFrom3DScene(scene.relative.relativeSunDirection.times(sign * scene.relative.relativeHillRadius))
+                return view.mapFrom3DScene(scene.relative.relativePrimaryDirection.times(sign * scene.relative.relativeHillRadius))
             }
             x: projected.x + 8
             y: projected.y - 15

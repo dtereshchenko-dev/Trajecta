@@ -1,5 +1,15 @@
 const assert = require('node:assert/strict');
 const T = require('../output/web/trajectory.js');
+const terrain = { latitudes_deg: [10, 11], longitudes_deg: [20, 21], heights_wgs84_m: [0, 20, 10, 30] };
+assert.equal(T.terrainHeight(terrain, 10.5, 20.5), 15);
+assert.equal(T.terrainHeight(terrain, 11, 21), 30);
+assert.equal(T.terrainHeight(terrain, 12, 21), null);
+assert.equal(T.terrainHeight({ latitudes_deg: [0], longitudes_deg: [0], heights_wgs84_m: [42] }, 40, 50), 42);
+const basis = { latitude: 49, longitude: 179.9, east: 0.6, north: 0.8 };
+const projected = T.projectSpace(basis, [0, 0, 0, 0, 0, 49.1, -179.9]);
+const restored = T.unprojectSpace(basis, projected.x, projected.z);
+assert.ok(Math.abs(restored.latitude - 49.1) < 1e-9);
+assert.ok(Math.abs(restored.longitude + 179.9) < 1e-9);
 const rows = (time, height, mass, lon, speed = 10) => [time, height, mass, speed, 0, 49, lon, speed];
 const flight = { verified: true, traces: [], breakups: [] },
   values = [];
@@ -83,6 +93,13 @@ assert.ok(
   'Backward wind drift must retain its sign',
 );
 assert.equal(T.projectProfile(east, [0, 0, 1, 0, 0, 1, 0, 0]).x, 0, 'Lateral displacement is projected out');
+assert.deepEqual(T.projectSpace(east, origin), { x: 0, y: 100, z: 0 });
+const spatialEast = T.projectSpace(east, destination);
+assert.ok(Math.abs(spatialEast.x - 111.19508) < 1e-4);
+assert.ok(Math.abs(spatialEast.z) < 1e-9);
+assert.equal(spatialEast.y, 1.3);
+const spatialNorth = T.projectSpace(east, [0, 0, 1, 0, 0, 1, 0, 0]);
+assert.ok(Math.abs(spatialNorth.z + 111.19508) < 1e-4, 'Cross-track drift must remain visible in 3D');
 const north = T.profileGeometry(profileTracks, { velocity_ecef_mps: [-10, 0, 1] });
 assert.ok(Math.abs(T.projectProfile(north, [0, 0, 1, 0, 0, 1, 0, 0]).x - 111.19508) < 1e-4);
 const vertical = T.profileGeometry([{ generation: 0, rows: [origin] }], { velocity_ecef_mps: [-10, 0, 0] });
@@ -96,23 +113,6 @@ assert.ok(
   T.projectProfile(model.profile, model.tracks[1].rows.at(-1)).x > 0,
   'Dateline crossing must preserve signed along-track position',
 );
-const context = new Proxy(
-  {},
-  {
-    get: (target, key) => target[key] ?? (() => {}),
-    set: (target, key, value) => ((target[key] = value), true),
-  },
-);
-for (const time of [0, 5, 7, 15]) {
-  const particles = T.frame(model, time),
-    view = T.drawProfile(context, model, time, 360, 400, () => [10, 50, 100], particles);
-  assert.equal(
-    view.particles,
-    particles,
-    'The side projection must draw the exact shared frame, not resample it',
-  );
-  for (const state of particles) assert.ok(Object.values(view.point(state.row)).every(Number.isFinite));
-}
 if (process.argv[2]) {
   const fs = require('node:fs'),
     html = fs.readFileSync(process.argv[2], 'utf8'),
@@ -120,10 +120,14 @@ if (process.argv[2]) {
   const data = JSON.parse(
     html.match(/<script id="field-data" type="application\/json">([\s\S]*?)<\/script>/)[1],
   );
+  let checkedEndpoints = 0;
   for (const run of data.runs) {
     const marker = `<script id="${run.flight.element}" type="application/json">`,
       start = html.indexOf(marker) + marker.length;
-    const f = JSON.parse(html.slice(start, html.indexOf('</script>', start)));
+    const stored = JSON.parse(html.slice(start, html.indexOf('</script>', start)));
+    const f = stored.encoding === 'base64-deflate-json'
+      ? JSON.parse(require('node:zlib').inflateSync(Buffer.from(stored.payload, 'base64')).toString())
+      : stored;
     const v = R.floats(
         require('node:zlib').inflateSync(Buffer.from(f.samples, 'base64')).toString('base64'),
         true,
@@ -131,7 +135,11 @@ if (process.argv[2]) {
       m = T.prepare(f, v, data.trace_columns.length, 120, 3, run.entry);
     for (const particle of T.frame(m, m.end)) {
       const p = data.impacts.find((p) => p[5] === run.run_id && p[6] === particle.track.id);
-      assert.ok(p);
+      if (!p) {
+        assert.ok(data.impact_preview?.shown < data.impact_preview?.total, 'Missing unsampled impact');
+        continue;
+      }
+      checkedEndpoints++;
       assert.ok(Math.abs(p[0] - particle.row[5]) < 1e-7);
       assert.ok(Math.abs(p[1] - particle.row[6]) < 1e-7);
       assert.equal(p[2], particle.row[2]);
@@ -139,7 +147,8 @@ if (process.argv[2]) {
     }
     for (let i = 0; i < 100; i++) assert.ok(T.frame(m, m.start + ((m.end - m.start) * i) / 99).length <= 120);
   }
-  console.log(`Animation ground endpoints verified against all ${data.runs.length} archived runs.`);
+  assert.ok(checkedEndpoints > 0);
+  console.log(`Verified ${checkedEndpoints} sampled animation endpoints across ${data.runs.length} runs.`);
 }
 console.log(
   'Trajectory birth/death, cutoff, dateline, bounded sampling and synchronized signed profile tests passed.',

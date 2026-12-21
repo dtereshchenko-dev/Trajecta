@@ -60,14 +60,15 @@ BaseDialog {
                 columnSpacing: 16
                 rowSpacing: 8
                 Repeater {
-                    model: dialog.ephemerides.table.columnOptions
+                    model: dialog.ephemerides.table.columnOptions.length
                     delegate: CustomCheckBox {
-                        required property var modelData
-                        objectName: "ephemeris-column-" + modelData.key
+                        required property int index
+                        readonly property var option: dialog.ephemerides.table.columnOptions[index]
+                        objectName: "ephemeris-column-" + option.key
                         Layout.fillWidth: true
-                        text: modelData.label
-                        checked: modelData.enabled
-                        onToggled: dialog.ephemerides.table.setColumnEnabled(modelData.id, checked)
+                        text: option.label
+                        checked: option.enabled
+                        onToggled: dialog.ephemerides.table.setColumnEnabled(option.id, checked)
                     }
                 }
             }

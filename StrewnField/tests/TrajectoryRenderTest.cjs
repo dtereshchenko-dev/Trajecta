@@ -88,34 +88,6 @@ fs.mkdirSync(output, { recursive: true });
     }
     assert.equal(hashes.size, 4, `${name}: all sampled animation frames must visibly change`);
   }
-  for (const [name, width, height] of [
-    ['profile-desktop', 780, 540],
-    ['profile-mobile', 336, 400],
-  ]) {
-    const hashes = new Set();
-    for (const [index, time] of [model.start, model.firstBreakup + 0.5, 60, model.end].entries()) {
-      const c = native.createCanvas(width, height),
-        ctx = c.getContext('2d'),
-        states = T.frame(model, time);
-      const profile = T.drawProfile(ctx, model, time, width, height, palette, states);
-      assert.equal(profile.particles, states);
-      for (const state of states) {
-        const p = profile.point(state.row);
-        assert.ok(
-          p.x > 50 && p.x < width - 15 && p.y > 35 && p.y < height - 50,
-          'Particle must remain framed',
-        );
-      }
-      const pixels = ctx.getImageData(0, 0, width, height).data;
-      let ink = 0;
-      for (let i = 0; i < pixels.length; i += 4)
-        if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) < 200) ink++;
-      assert.ok(ink > 1000, 'Profile axes, tracks and particles must not be blank');
-      hashes.add(crypto.createHash('sha256').update(pixels).digest('hex'));
-      fs.writeFileSync(path.join(output, `${name}-${index}.png`), c.toBuffer('image/png'));
-    }
-    assert.equal(hashes.size, 4, `${name}: all sampled frames must visibly change`);
-  }
   console.log(
     'Native canvas frames verified at desktop/mobile sizes; this is not a browser layout test. ' + output,
   );

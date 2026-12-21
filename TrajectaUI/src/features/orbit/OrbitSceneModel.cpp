@@ -9,6 +9,12 @@
 OrbitSceneModel::OrbitSceneModel(QObject* parent) : QObject(parent), m_relative(this)
 {
 	connect(&m_relative, &RelativeMotionModel::positionChanged, this, &OrbitSceneModel::positionChanged);
+	connect(&m_relative, &RelativeMotionModel::relativeChanged, this, [this] {
+		if (m_relativeMode && !m_relative.relativeAvailable()) {
+			m_position = 0;
+			emit changed();
+		}
+	});
 	connect(&m_relative, &RelativeMotionModel::resultReady, this, [this](bool accepted) {
 		if (accepted)
 			m_position = 0;
@@ -18,8 +24,8 @@ OrbitSceneModel::OrbitSceneModel(QObject* parent) : QObject(parent), m_relative(
 
 void OrbitSceneModel::setOrbit(const Orbit_p& orbit)
 {
-	m_relative.reset();
 	m_relativeMode = false;
+	m_relative.reset();
 	m_orbit = orbit ? std::make_shared<Orbit>(*orbit) : nullptr;
 	m_position = 0;
 	m_spanDays = 0;

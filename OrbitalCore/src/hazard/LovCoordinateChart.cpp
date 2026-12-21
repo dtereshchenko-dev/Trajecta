@@ -2,6 +2,7 @@
 #include "orbital_core/hazard/EquinoctialCoordinates.h"
 #include "orbital_core/CometaryCoordinates.h"
 #include <optional>
+#include <utility>
 
 #include "orbital_core/Constants.h"
 #include "orbital_core/StateVectors.h"
@@ -218,19 +219,15 @@ namespace orbital_core::hazard {
 			return diff;
 		}
 
-		[[nodiscard]] std::optional<MatX> dCoordinatesDPhysical(const VecX& physical, double epochTdb,
+		[[nodiscard]] std::optional<MatX> dCoordinatesDPhysical(const VecX& physical, const VecX& base, double epochTdb,
 		                                                        const NonGravModel& ng,
 		                                                        LovCoordinateSystem coordinateSystem)
 		{
-			const auto base = coordinatesFromPhysical(coordinateSystem, physical, epochTdb, ng);
-			if (!base)
-				return std::nullopt;
-
 			const int n = static_cast<int>(physical.size());
 			if (coordinateSystem != LovCoordinateSystem::Keplerian) {
 				const auto orbitalJacobian = coordinateSystem == LovCoordinateSystem::Cometary
-				                                 ? cometary::cartesianToElementsJacobian(base->head<6>())
-				                                 : equinoctial::cartesianToElementsJacobian(base->head<6>());
+				                                 ? cometary::cartesianToElementsJacobian(base.head<6>())
+				                                 : equinoctial::cartesianToElementsJacobian(base.head<6>());
 				if (!orbitalJacobian)
 					return std::nullopt;
 				MatX jac = MatX::Identity(n, n);
@@ -308,17 +305,19 @@ namespace orbital_core::hazard {
 			chart.coordinateSystem = coordinateSystem;
 
 			const VecX physical = physicalParameters(orbit, nonGrav);
+			auto coordinates = coordinatesFromPhysical(coordinateSystem, physical, orbit.getEpoch(), nonGrav);
+			if (!coordinates)
+				return chart;
+			chart.nominalCoordinates = std::move(*coordinates);
 			if (physicalCovariance.rows() != physical.size() || physicalCovariance.cols() != physical.size() ||
 			    !physicalCovariance.array().isFinite().all()) {
 				return chart;
 			}
 
-			const auto coordinates = coordinatesFromPhysical(coordinateSystem, physical, orbit.getEpoch(), nonGrav);
-			const auto jac = dCoordinatesDPhysical(physical, orbit.getEpoch(), nonGrav, coordinateSystem);
-			if (!coordinates || !jac)
+			const auto jac =
+			    dCoordinatesDPhysical(physical, chart.nominalCoordinates, orbit.getEpoch(), nonGrav, coordinateSystem);
+			if (!jac)
 				return chart;
-
-			chart.nominalCoordinates = *coordinates;
 			chart.coordinateCovariance = (*jac) * physicalCovariance * jac->transpose();
 			chart.coordinateCovariance =
 			    0.5 * (chart.coordinateCovariance + chart.coordinateCovariance.transpose()).eval();

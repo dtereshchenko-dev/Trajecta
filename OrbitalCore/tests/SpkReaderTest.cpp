@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 #include "orbital_core/SpkReader.h"
-#include "orbital_core/RuntimeData.h"
 #include "orbital_core/Types.h"
 #include "orbital_core/Vec3D.h"
 #include "orbital_core/perturbations/AsteroidPerturbations.h"
@@ -21,21 +20,6 @@ class SpkReaderTest : public ::testing::Test {
    protected:
 	void SetUp() override
 	{
-		if (getExecutableDir().empty()) {
-			auto srcDir = std::filesystem::path(__FILE__).parent_path().parent_path();
-			std::filesystem::path candidates[] = {
-			    srcDir.parent_path() / "data",
-			    srcDir / "data",
-			    srcDir / "release",
-			    srcDir / "debug",
-			};
-			for (const auto& dir : candidates) {
-				if (std::filesystem::exists(dir / "sb441-n16.bsp")) {
-					getExecutableDir() = dir;
-					break;
-				}
-			}
-		}
 		if (const char* path = std::getenv("TRAJECTA_SB441"))
 			reader = std::make_unique<SpkReader>(path);
 		else
@@ -220,35 +204,6 @@ TEST(SpkReaderFileTest, InvalidSegmentDoesNotExposePartialTargetIndex)
 	SpkReader reader(std::string(utf8.begin(), utf8.end()));
 	EXPECT_FALSE(reader.isAvailable());
 	EXPECT_TRUE(reader.targetIds().empty());
-}
-
-TEST_F(SpkReaderTest, LoadsFromEphemerisDataDirectory)
-{
-	if (!reader->isAvailable())
-		GTEST_SKIP() << "SB441 test data is unavailable";
-
-	const auto sourcePath = reader->sourcePath();
-	const auto kernel = std::filesystem::path(std::u8string(sourcePath.begin(), sourcePath.end()));
-	const auto previousEphemeris = orbital_core::ephemerisDataDirectory();
-	const auto previousExecutable = getExecutableDir();
-
-	struct RestoreDirectories {
-		std::filesystem::path ephemeris;
-		std::filesystem::path executable;
-
-		~RestoreDirectories()
-		{
-			orbital_core::setEphemerisDataDirectory(ephemeris);
-			getExecutableDir() = executable;
-		}
-	} restore{previousEphemeris, previousExecutable};
-
-	orbital_core::setEphemerisDataDirectory(kernel.parent_path());
-	getExecutableDir() = kernel.parent_path() / "missing-directory";
-	SpkReader fromDataDirectory;
-	ASSERT_TRUE(fromDataDirectory.isAvailable());
-	const auto actualPath = fromDataDirectory.sourcePath();
-	EXPECT_EQ(std::filesystem::path(std::u8string(actualPath.begin(), actualPath.end())), kernel);
 }
 
 TEST_F(SpkReaderTest, ConcurrentQueriesProduceIdenticalResults)

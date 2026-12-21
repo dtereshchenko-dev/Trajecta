@@ -20,6 +20,5 @@ namespace orbital_core::hazard::boundary {
 	                    Planet target, double startMjdTdb, double endMjdTdb, double altitudeKm,
 	                    NBodyPropagator& propagator, IEphemerisSource& ephemeris, std::stop_token cancel);
 
-	std::optional<NominalEarthEntry> nearbyNominalEarthEntry(const FitResult& fit, const NBodySettings& forces,
-	                                                         std::stop_token cancel);
+	std::optional<NominalEarthEntry> nearbyNominalEarthEntry(const FitPipelineResult& source, std::stop_token cancel);
 }  // namespace orbital_core::hazard::boundary

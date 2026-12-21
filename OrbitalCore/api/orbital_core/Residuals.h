@@ -51,7 +51,7 @@ struct Residual {
 	double helioDistAu{0.0};
 	double geoDistAu{0.0};
 	double phaseAngleRad{0.0};
-	char magBand{' '};
+	std::string magBand;
 	std::optional<bool> nuclearMagnitude;
 	double magSigma{0.0};
 	std::optional<ResidualWeight> astrometricWeight;

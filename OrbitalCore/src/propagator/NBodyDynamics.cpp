@@ -9,8 +9,9 @@
 #include "orbital_core/DE440Source.h"
 #include "orbital_core/SpkReader.h"
 #include "orbital_core/forces/EihRelativity.h"
-#include "orbital_core/forces/EarthJ2.h"
+#include "orbital_core/forces/EarthZonalHarmonics.h"
 #include "orbital_core/forces/ForceField.h"
+#include "orbital_core/forces/PlanetaryZonalHarmonics.h"
 #include "orbital_core/forces/SunJ2.h"
 #include "orbital_core/forces/SunGravity.h"
 #include "orbital_core/nongrav/NonGravForceWrapper.h"
@@ -225,8 +226,8 @@ void NBodyDynamics::evaluate(const Vec3D& r, const Vec3D& v, double epochMjd, do
 	context.nonGrav = &ng;
 
 	static constexpr forces::ForceField<forces::SunGravity, forces::PlanetaryPerturbations, forces::EihRelativity,
-	                                    forces::SunJ2, forces::AsteroidPerturbations, forces::EarthJ2,
-	                                    forces::NonGravForceWrapper>
+	                                    forces::SunJ2, forces::AsteroidPerturbations, forces::EarthZonalHarmonics,
+	                                    forces::PlanetaryZonalHarmonics, forces::NonGravForceWrapper>
 	    kForcePipeline;
 
 	if (forces::audit::enabled()) {
@@ -249,9 +250,9 @@ namespace {
 		                               EphemerisPlanet::Earth, context.epochMjd, context.offsetDays)
 		                         : Vec3D(0.0, 0.0, 0.0);
 		const double geocentricAu = (context.R - rEarth).magnitude();
-		const bool inEarthJ2Region = geocentricAu < Constants::EARTH_LOCAL_DYNAMICS_AU;
+		const bool inEarthZonalHarmonicsRegion = geocentricAu < Constants::EARTH_LOCAL_DYNAMICS_AU;
 
-		if (!audit::claim(inEarthJ2Region)) {
+		if (!audit::claim(inEarthZonalHarmonicsRegion)) {
 			pipeline.evaluate(context, acceleration, dAdR, dAdV);
 			return;
 		}
@@ -260,7 +261,7 @@ namespace {
 		audit::write("state", [&](auto& out) {
 			out << " mjdTdb=" << context.mjd << " jdTdb=" << context.jd << " x=" << context.R.x << " y=" << context.R.y
 			    << " z=" << context.R.z << " vx=" << context.V.x << " vy=" << context.V.y << " vz=" << context.V.z
-			    << " rGeoAu=" << geocentricAu << " earthJ2Region=" << (inEarthJ2Region ? 1 : 0)
+			    << " rGeoAu=" << geocentricAu << " earthJ2Region=" << (inEarthZonalHarmonicsRegion ? 1 : 0)
 			    << " partials=" << (context.computePartials ? 1 : 0);
 		});
 

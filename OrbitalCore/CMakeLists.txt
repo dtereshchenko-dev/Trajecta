@@ -252,6 +252,8 @@ add_library(OrbitalCore SHARED
     api/orbital_core/Vec3D.h
     api/orbital_core/Constants.h
     api/orbital_core/Orbit.h
+    api/orbital_core/OrbitCenter.h
+    api/orbital_core/OrbitProjections.h
     api/orbital_core/ObsNode.h
     api/orbital_core/StateVectors.h
     api/orbital_core/Residuals.h
@@ -272,14 +274,18 @@ add_library(OrbitalCore SHARED
     api/orbital_core/RuntimeData.h
     api/orbital_core/FitConfig.h
     api/orbital_core/FitResult.h
+    src/fit/FitResult.cpp
     api/orbital_core/Exporter.h
+    api/orbital_core/InitialOrbitFile.h
+    api/orbital_core/OrbitFileFormat.h
     api/orbital_core/forces/IForceModel.h
     api/orbital_core/forces/ForceField.h
     api/orbital_core/forces/PointMassHelpers.h
     api/orbital_core/forces/SunGravity.h
     api/orbital_core/forces/EihRelativity.h
     api/orbital_core/forces/SunJ2.h
-    api/orbital_core/forces/EarthJ2.h
+    api/orbital_core/forces/EarthZonalHarmonics.h
+    api/orbital_core/forces/PlanetaryZonalHarmonics.h
     api/orbital_core/perturbations/PlanetaryPerturbations.h
     api/orbital_core/perturbations/AsteroidPerturbations.h
     api/orbital_core/nongrav/NonGravModel.h
@@ -294,6 +300,8 @@ add_library(OrbitalCore SHARED
     api/orbital_core/TimeScale.h    src/TimeScale.cpp
     src/Vec3D.cpp
     src/Orbit.cpp
+    src/OrbitCenter.cpp
+    src/OrbitProjections.cpp
     api/orbital_core/CometaryCoordinates.h
     src/CometaryCoordinates.cpp
     src/OrbitOptimizer.h            src/OrbitOptimizer.cpp
@@ -301,10 +309,10 @@ add_library(OrbitalCore SHARED
     src/EphemeridesContainer.h      src/EphemeridesContainer.cpp
     api/orbital_core/Ephemeris.h    src/ephemerides/Ephemeris.cpp
     api/orbital_core/RelativeMotion.h src/propagator/RelativeMotion.cpp src/propagator/CaptureTimeUncertainty.cpp
-    src/propagator/RelativeMotionInternal.h
+    api/orbital_core/RelativeState.h
+    src/propagator/RelativeMotionInternal.h src/propagator/RelativeGeometry.h
     src/uncertainty/LinearizedCovariance.h
     src/obs/IObservationReader.h    src/obs/ObservationReaders.cpp
-    src/obs/RwoReader.h             src/obs/RwoReader.cpp
     src/obs/Mpc80ColumnReader.h     src/obs/Mpc80ColumnReader.cpp
     api/orbital_core/obs/RadarObservation.h
     src/obs/RadarPrediction.h      src/obs/RadarPrediction.cpp
@@ -315,6 +323,7 @@ add_library(OrbitalCore SHARED
     src/obs/ObservationIdentity.cpp
     api/orbital_core/obs/AstrometricConvention.h src/obs/GaiaPhotocenter.h
     api/orbital_core/obs/GaiaFpr.h src/obs/GaiaFpr.cpp
+    src/obs/GaiaSnapshot.h src/obs/GaiaSnapshot.cpp
     api/orbital_core/obs/ObservatoryUpdates.h src/obs/ObservatoryUpdates.cpp
     api/orbital_core/obs/SbdbPhysical.h src/obs/SbdbPhysical.cpp
     api/orbital_core/obs/ParsedObservation.h
@@ -333,7 +342,9 @@ add_library(OrbitalCore SHARED
     src/NBodyPropagator.h           src/NBodyPropagator.cpp
     src/NBodyPropagator_SurfaceStop.cpp
     src/propagator/NBodyDynamics.h  src/propagator/NBodyDynamics.cpp
-    src/propagator/EarthJ2.cpp
+    src/propagator/EarthZonalHarmonics.cpp
+    src/propagator/PlanetaryZonalHarmonics.cpp
+    src/propagator/ZonalHarmonics.h
     src/propagator/ForceAudit.h     src/propagator/ForceAudit.cpp
     src/EnvironmentVariable.h      src/RuntimeData.cpp
     src/earth_orientation/EarthOrientation.h src/earth_orientation/EarthOrientation.cpp
@@ -387,7 +398,20 @@ add_library(OrbitalCore SHARED
     src/fit/FitPassRunner.h       src/fit/FitPassRunner.cpp
     src/fit/FitPipeline.cpp        src/fit/FitPipelineDetail.h
     src/export/Exporter.cpp
+    src/export/ExportBatch.cpp
+    src/export/SolutionSnapshot.cpp
+    src/export/PlanetocentricReport.cpp
+    src/io/InitialOrbitFile.cpp
+    src/export/ExportInternal.h
+    src/export/OrbitExportCommon.cpp
+    src/export/OefExporter.cpp
+    src/export/ReadableExporter.cpp
+    src/export/ResidualExporter.cpp
+    src/export/ReadableLayout.h
     src/export/OrbitSolution.cpp
+    src/export/OrbitReaderInternal.h
+    src/export/OefReader.cpp
+    src/export/ReadableReader.cpp
     src/fit/FitEpochPolicy.h       src/fit/FitEpochPolicy.cpp
     src/fit/HystereticRejector.h    src/fit/HystereticRejector.cpp
     src/fit/OppositionCoverage.h
@@ -422,10 +446,11 @@ target_sources(OrbitalCore PRIVATE
 )
 
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 if(NOT TARGET TrajectaHttp)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../Common/Http TrajectaHttp_build)
 endif()
-target_link_libraries(OrbitalCore PRIVATE nlohmann_json::nlohmann_json TrajectaHttp)
+target_link_libraries(OrbitalCore PRIVATE nlohmann_json::nlohmann_json TrajectaHttp OpenSSL::Crypto)
 
 if(ORBITAL_CORE_BUILD_HAZARD)
     target_sources(OrbitalCore PRIVATE
@@ -568,7 +593,7 @@ target_compile_definitions(OrbitalCore PRIVATE ORBITAL_CORE_EXPORTS)
 # Runtime data deployment
 #
 # orbital_core_deploy_data(<target>)
-#   POST_BUILD copies DE440 kernels, MPC observatory list and the
+#   POST_BUILD copies the MPC observatory list and the
 #   reference FCCT14 and Farnocchia/Eggl 2018 debias tables next to the
 #   executable.  The selected weighting profile determines which one is used.
 #   Uses copy_if_different so re-builds don't touch unchanged files.
@@ -582,7 +607,6 @@ set(ORBITAL_CORE_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data"
 function(orbital_core_deploy_data target)
     set(_d "${ORBITAL_CORE_DATA_DIR}")
     set(_dest "$<TARGET_FILE_DIR:${target}>")
-    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/linux_p1550p2650.440")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/OBSCODE.dat")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/RADCODE.dat")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_d}/weights/vfcc17.rules")
@@ -593,8 +617,6 @@ function(orbital_core_deploy_data target)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${_dest}/licenses"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/third_party/erfa/LICENSE" "${_dest}/licenses/ERFA.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${_d}/linux_p1550p2650.440"   "${_dest}/linux_p1550p2650.440"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${_d}/OBSCODE.dat"             "${_dest}/OBSCODE.dat"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -640,6 +662,7 @@ add_executable(OrbitalCoreTests
     tests/TypesTest.cpp
     tests/Vec3DTest.cpp
     tests/OrbitTest.cpp
+    tests/OrbitCenterTest.cpp
     tests/CometaryCoordinatesTest.cpp
     tests/OrbitFitCometaryUncertaintyTest.cpp
     src/fit/OrbitFitModel.cpp
@@ -686,7 +709,8 @@ add_executable(OrbitalCoreTests
     tests/AstrometryBiasTest.cpp
     tests/NutationTest.cpp
     tests/ResidualsTest.cpp
-    tests/EarthJ2Test.cpp
+    tests/EarthZonalHarmonicsTest.cpp
+    tests/PlanetaryZonalHarmonicsTest.cpp
 
     tests/EarthOrientationTest.cpp
     tests/HistoricalTimeTest.cpp

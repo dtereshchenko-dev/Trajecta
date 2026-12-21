@@ -2,13 +2,17 @@
 #include "fit/FitCancellation.h"
 #include "fit/PostFitResidual.h"
 #include "orbital_core/CometaryCoordinates.h"
+#include "orbital_core/DE440Source.h"
 #include "orbital_core/Photometry.h"
+#include "orbital_core/SpkReader.h"
 #include "logger/Logger.h"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <limits>
 #include <numbers>
+#include <stdexcept>
 
 namespace orbital_core::fit {
 	namespace {
@@ -159,36 +163,6 @@ namespace orbital_core::fit {
 		return residuals;
 	}
 
-	Orbit_p OrbitFitOutput::propagateToTargetEpoch(const std::vector<double>& finalParams, const Orbit& fitOrbit) const
-	{
-		if (config_.outputEpochTdb <= 0.0)
-			return nullptr;
-
-		const double outputEpochTdb = config_.outputEpochTdb;
-
-		if (std::abs(outputEpochTdb - fitOrbit.getEpoch()) <= 1e-6)
-			return nullptr;
-
-		const Vec3D R0(finalParams[0], finalParams[1], finalParams[2]);
-		const Vec3D V0_canonical(finalParams[3], finalParams[4], finalParams[5]);
-		const Vec3D V0_real = V0_canonical * Constants::GAUSS_K;
-
-		const auto stv =
-		    model_.propagator().propagateAllWithVelocity(R0, V0_real, fitOrbit.getEpoch(), {outputEpochTdb});
-		if (stv.empty())
-			return nullptr;
-
-		const auto& sv = stv.front();
-		const Vec3D V_canonical = sv.V * (1.0 / Constants::GAUSS_K);
-		auto orbAt = make_orbit_from_states_vectors(StateVectors(sv.R, V_canonical), outputEpochTdb);
-
-		if (config_.logDiagnostics)
-			LOG_DEBUG << "[FitOutput] propagated orbit to JD " << std::fixed << std::setprecision(6) << outputEpochTdb
-			          << " TDB";
-
-		return orbAt;
-	}
-
 	FitResult OrbitFitOutput::build(const std::vector<double>& params, const FitSolveSummary& summary,
 	                                std::stop_token cancel) const
 	{
@@ -230,6 +204,21 @@ namespace orbital_core::fit {
 		result.cost = config_.populateResiduals ? result.residuals.rms() : reportRms(rawRes);
 		result.converged = result.orbit && summary.converged;
 		result.finalNonGrav = model_.propagator().nonGrav();
+		FitEphemerisProvenance ephemerides;
+		const auto fileName = [](const std::string& path) {
+			const auto name = std::filesystem::path(std::u8string(path.begin(), path.end())).filename().u8string();
+			return std::string(name.begin(), name.end());
+		};
+		if (const auto* planetary = getDefaultEphemerisSource(); planetary && planetary->isAvailable()) {
+			ephemerides.planetaryName = planetary->name();
+			if (const auto* de = dynamic_cast<const DE440Source*>(planetary))
+				ephemerides.planetaryFile = fileName(de->sourcePath());
+		}
+		if (const auto* asteroid = getDefaultAsteroidSource(); asteroid && asteroid->isAvailable()) {
+			ephemerides.asteroidFile = fileName(asteroid->sourcePath());
+			ephemerides.asteroidUsed = model_.usesNBody() && model_.propagator().useSb441();
+		}
+		result.ephemerides = std::move(ephemerides);
 		return result;
 	}
 
@@ -237,13 +226,22 @@ namespace orbital_core::fit {
 	                              const std::vector<double>& rawRes, std::stop_token cancel) const
 	{
 		checkCancellation(cancel);
+		std::optional<FitCovariance> covariance;
 		if (config_.computeUncertainty) {
-			populateUncertainty(result, params, rawRes, cancel);
-		} else {
-			result.orbit = propagateToTargetEpoch(params, *result.fitEpochOrbit);
-			if (!result.orbit)
-				result.orbit = result.fitEpochOrbit;
+			covariance = uncertainty_.computeFitCovariance(params, rawRes);
+			if (!covariance->fullCovariance.allFinite() || !covariance->formalFullCovariance.allFinite())
+				covariance.reset();
 		}
+
+		model_.nonGravProfile().updateFromParams(params, 6);
+		const auto output = model_.transportToOutput(result.fitEpochOrbit, config_.outputEpochTdb,
+		                                             covariance ? covariance->fullCovariance.cols() : 0, cancel);
+		result.orbit = output.orbit;
+		if (config_.logDiagnostics && result.orbit != result.fitEpochOrbit)
+			LOG_DEBUG << "[FitOutput] propagated orbit to JD " << std::fixed << std::setprecision(6)
+			          << result.orbit->getEpoch() << " TDB";
+		if (covariance)
+			populateUncertainty(result, params, *covariance, output, cancel);
 
 		checkCancellation(cancel);
 	}
@@ -375,18 +373,11 @@ namespace orbital_core::fit {
 			return result;
 		}
 	}
-	void OrbitFitOutput::populateUncertainty(FitResult& result, const std::vector<double>& params,
-	                                         const std::vector<double>& rawRes, std::stop_token cancel) const
-	{
-		const FitCovariance fitCov = uncertainty_.computeFitCovariance(params, rawRes);
-		checkCancellation(cancel);
-		if (!fitCov.fullCovariance.allFinite() || !fitCov.formalFullCovariance.allFinite()) {
-			result.orbit = propagateToTargetEpoch(params, *result.fitEpochOrbit);
-			if (!result.orbit)
-				result.orbit = result.fitEpochOrbit;
-			return;
-		}
 
+	void OrbitFitOutput::populateUncertainty(FitResult& result, const std::vector<double>& params,
+	                                         const FitCovariance& fitCov, const OrbitFitModel::OutputTransport& output,
+	                                         std::stop_token cancel) const
+	{
 		const int nParams = static_cast<int>(fitCov.fullCovariance.rows());
 		Eigen::MatrixXd paramScale = Eigen::MatrixXd::Identity(nParams, nParams);
 		if (nParams >= 6) {
@@ -410,33 +401,23 @@ namespace orbital_core::fit {
 		result.uncertainty.cometTotalMagnitudeOrbitSigma = photometrySigmas.cometTotal;
 		result.uncertainty.cometNuclearMagnitudeOrbitSigma = photometrySigmas.cometNuclear;
 
-		auto orbit = propagateToTargetEpoch(params, *result.fitEpochOrbit);
-		checkCancellation(cancel);
-		if (!orbit)
-			orbit = result.fitEpochOrbit;
+		const auto& orbit = result.orbit;
+		if (orbit->epochMjd() != result.fitEpochOrbit->epochMjd()) {
+			Eigen::MatrixXd transport = paramScale;
+			transport.topRows<6>() = paramScale.topLeftCorner<6, 6>() * output.jacobian;
+			const Eigen::MatrixXd cov = transport * fitCov.fullCovariance * transport.transpose();
+			if (cov.allFinite())
+				result.uncertainty.outputCovariance = {orbit->epochMjd(), (0.5 * (cov + cov.transpose())).eval()};
+		}
 
-		auto saveOutputStateCovariance = [&](const Eigen::Matrix<double, 6, Eigen::Dynamic>& stateJ) {
-			if (stateJ.cols() != fitCov.fullCovariance.rows() || !stateJ.allFinite())
-				return;
-			Eigen::Matrix<double, 6, Eigen::Dynamic> physicalJ = stateJ;
-			physicalJ.bottomRows<3>() *= Constants::GAUSS_K;
-			const StateCov6x6 covariance = physicalJ * fitCov.fullCovariance * physicalJ.transpose();
-			if (covariance.allFinite()) {
-				result.uncertainty.outputStateCovariance = covariance;
-				result.uncertainty.outputStateCovarianceEpochJdTdb = orbit->getEpoch();
-			}
-		};
 		const bool useCometaryElements = cometary::usesCometaryElements(orbit->getExcentricity());
 		if (useCometaryElements) {
-			const auto derivatives =
-			    uncertainty_.computeCometaryDerivatives(params, *result.fitEpochOrbit, *orbit, cancel);
+			const auto derivatives = OrbitFitUncertainty::computeCometaryDerivatives(output);
 			checkCancellation(cancel);
-			saveOutputStateCovariance(derivatives.stateJ);
 			uncertainty_.populateCometaryUncertainty(result.uncertainty, derivatives, fitCov, *orbit);
 		} else {
-			const auto derivs = uncertainty_.computeElementDerivatives(params, *result.fitEpochOrbit, cancel);
+			const auto derivs = OrbitFitUncertainty::computeElementDerivatives(output, cancel);
 			checkCancellation(cancel);
-			saveOutputStateCovariance(derivs.stateJ);
 			const Eigen::Matrix<double, 6, 6> covOrb = derivs.elemJ * fitCov.fullCovariance * derivs.elemJ.transpose();
 			const Eigen::MatrixXd qualityElementCov =
 			    derivs.qualityElemJ * fitCov.fullCovariance * derivs.qualityElemJ.transpose();
@@ -452,8 +433,6 @@ namespace orbital_core::fit {
 
 		if (config_.logDiagnostics)
 			uncertainty_.logOrbitQualityU(*orbit, sig);
-
-		result.orbit = orbit;
 	}
 
 	PostFitDiagnostics OrbitFitOutput::diagnostics(const FitResult& result,

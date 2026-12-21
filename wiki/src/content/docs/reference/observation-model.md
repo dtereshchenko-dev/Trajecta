@@ -35,7 +35,7 @@ geocentric observer offset.
 
 For optical and radar stations, Trajecta uses the Earth PCK to transform the
 terrestrial position and velocity from ITRF93 to J2000, then rotates them into
-ecliptic axes. Earth's DE440 state is combined with the station offset. The
+ecliptic axes. Earth's state from the selected planetary ephemeris is combined with the station offset. The
 radar calculation evaluates the receiver at reception and the transmitter at
 transmission.
 

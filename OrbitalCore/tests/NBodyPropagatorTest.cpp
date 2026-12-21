@@ -89,6 +89,21 @@ TEST(IntegratorCancellationTest, StopsInsideCorrectorStagesInBothDirectionsAndAl
 	}
 }
 
+TEST(IntegratorCancellationTest, CancelledStmBatchReturnsNoPartialStates)
+{
+	std::stop_source stop;
+	stop.request_stop();
+	for (const auto kind : {IntegratorKind::RA15, IntegratorKind::IAS15}) {
+		NBodyPropagator p(kind);
+		IntegrationReport report;
+		const auto states = p.propagateAllWithStmMjd(Vec3D(1, 0, 0), Vec3D(0, .017, 0), 59000, {58999, 59001},
+		                                             p.nonGrav(), &report, stop.get_token());
+		EXPECT_TRUE(states.empty());
+		EXPECT_TRUE(report.cancelled);
+		EXPECT_EQ(report.completedOutputs, 0u);
+	}
+}
+
 class NBodyPropagatorTest : public ::testing::Test {
    protected:
 	void SetUp() override

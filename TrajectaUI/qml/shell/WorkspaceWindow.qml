@@ -17,6 +17,10 @@ ApplicationWindow {
     title: "Trajecta"
     color: AppTheme.base
     Binding { target: AppTheme; property: "name"; value: window.session.theme }
+    Connections {
+        target: window.session.solution
+        function onRelativeMotionRequested() { window.currentPage = 2 }
+    }
     DialogBackdrop {
         objectName: "dialog-backdrop"
         anchors.fill: parent

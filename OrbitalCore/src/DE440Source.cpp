@@ -203,6 +203,9 @@ struct DE440Source::Impl {
 	std::unique_ptr<IDataSource> source;
 	std::span<const std::byte> view;
 	bool available{false};
+	int version{0};
+	double startJd{0.0};
+	double endJd{0.0};
 	double emrat{0.0};
 	double invOnePlusEmrat{0.0};
 	std::array<double, 11> gmByPlanet{};
@@ -221,6 +224,10 @@ struct DE440Source::Impl {
 		void* probe = jpl_init_ephemeris_from_view(bytes.data(), bytes.size(), nullptr, nullptr);
 		if (probe == nullptr)
 			return false;
+
+		version = static_cast<int>(jpl_get_long(probe, JPL_EPHEM_EPHEMERIS_VERSION));
+		startJd = jpl_get_double(probe, JPL_EPHEM_START_JD);
+		endJd = jpl_get_double(probe, JPL_EPHEM_END_JD);
 
 		emrat = jpl_get_double(probe, JPL_EPHEM_EARTH_MOON_RATIO);
 		invOnePlusEmrat = 1.0 / (1.0 + emrat);
@@ -293,8 +300,8 @@ double DE440Source::asteroidGravitationalParameter(int naifId) const noexcept
 
 DE440Source::DE440Source() : p_impl(std::make_unique<Impl>())
 {
-	static constexpr std::array<const char*, 3> kCandidateFilenames = {"linux_p1550p2650.440", "linux_p1550p2650.441",
-	                                                                   "de441.bin"};
+	static constexpr std::array<const char*, 4> kCandidateFilenames = {"linux_p1550p2650.440", "linux_m13000p17000.441",
+	                                                                   "linux_p1550p2650.441", "de441.bin"};
 
 	for (const char* fn : kCandidateFilenames) {
 		const auto directory = orbital_core::ephemerisDataDirectory();
@@ -326,9 +333,15 @@ DE440Source& DE440Source::operator=(DE440Source&&) noexcept = default;
 
 bool DE440Source::isAvailable() const { return p_impl->available; }
 
-std::string DE440Source::name() const { return "DE440"; }
+std::string DE440Source::name() const { return version() > 0 ? "DE" + std::to_string(version()) : "DE"; }
 
 std::string DE440Source::sourcePath() const { return p_impl && p_impl->available ? p_impl->filePath : std::string{}; }
+
+int DE440Source::version() const noexcept { return p_impl && p_impl->available ? p_impl->version : 0; }
+
+double DE440Source::startJd() const noexcept { return p_impl && p_impl->available ? p_impl->startJd : 0.0; }
+
+double DE440Source::endJd() const noexcept { return p_impl && p_impl->available ? p_impl->endJd : 0.0; }
 
 EphemerisRecord DE440Source::queryJD(EphemerisPlanet planet, double jd)
 {

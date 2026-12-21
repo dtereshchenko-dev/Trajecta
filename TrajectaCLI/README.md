@@ -11,18 +11,22 @@ From the repository root with the configured MSVC developer shell:
 ```powershell
 cmake --preset Release
 cmake --build --preset Release --target TrajectaCLI
-& ./build/Desktop_Qt_6_9_3_MSVC2022_64bit-Release-Trajecta/TrajectaCLI/TrajectaCLI.exe --help
+& ./build/Desktop_Qt_6_9_3_MSVC2022_64bit-Release/TrajectaCLI/TrajectaCLI.exe --help
 ```
 
 The C++20 executable links to `OrbitalCore`, with the same public compiler flags
 and Eigen ABI settings. On Windows, its build refreshes `OrbitalCore.dll` beside
-the executable even when relinking is unnecessary. The shared deployment helper
-copies kernels, observatory data, weights and debias tables. The CLI reads PCK,
-C04 and `ET-UT.dat` from the same user directory as the desktop
-application: `%LOCALAPPDATA%/Trajecta/Trajecta/earth_orientation` on Windows or
-`${XDG_DATA_HOME:-$HOME/.local/share}/Trajecta/Trajecta/earth_orientation` on
-Linux. The installer places missing files there; for a build without the installer,
-copy the three PCK files, two C04 files and `ET-UT.dat` from `data/earth_orientation`.
+the executable even when relinking is unnecessary. The CLI and desktop application
+read runtime data from `%LOCALAPPDATA%/Trajecta/Trajecta/` on Windows or
+`${XDG_DATA_HOME:-$HOME/.local/share}/Trajecta/Trajecta/` on Linux:
+
+- `ephemerides/`: the CLI checks DE440 before DE441. The optional
+  `sb441-n16.bsp` belongs here too, not beside the executable.
+- `observatories/`: optical and radar station catalogues.
+- `earth_orientation/`: the three PCK files, two C04 files and `ET-UT.dat`.
+
+See [Runtime data](../wiki/src/content/docs/data-sources.md#where-files-are-stored)
+for the locations used by the installer and downloads.
 
 For a CLI-only Linux build without Qt, configure this subdirectory directly:
 
@@ -43,12 +47,20 @@ TrajectaCLI <observations.xml|observations.psv|observations.txt> [options]
 ```
 
 ```powershell
-TrajectaCLI observations.xml --residuals residuals.txt
+TrajectaCLI observations.xml --center auto
+TrajectaCLI data/examples/init_state/JMRD252.txt --center Jupiter --epoch 59463
 TrajectaCLI observations.xml --lov-impact --survey-integrator ra15 --survey-horizon 30
 TrajectaCLI observations.xml --mc 10000 --mc-method covariance --mc-start-mjd 61000 --mc-end-mjd 62000 --survey-integrator ra15
 TrajectaCLI observations.xml --mc 1000 --mc-method observations --mc-start-mjd 61000 --mc-end-mjd 62000
 TrajectaCLI observations.xml --relativity sun-outer --no-earth-j3 --no-earth-j4 --earth-pole fixed-j2000
 ```
+
+The CLI checks for `<observation_name>_init_state.json` beside the input file.
+`--center` selects the origin for the reported orbit, independently of that
+starting state. Use `auto` (default), `Sun`, `Moon`, a planet name or `Pluto`.
+`--epoch` sets the output MJD TDB for elements and their covariances. The
+Cartesian state and its covariance stay at the fit epoch. Neither option
+selects the survey target. See [Orbit centre and epoch](../wiki/src/content/docs/reference/cli.md#orbit-centre-and-epoch).
 
 The force model defaults to full EIH, Earth J2/J3/J4 and a time-varying Earth
 gravity pole. Use `--relativity full|sun-outer|off`, `--earth-j2` /
@@ -62,8 +74,9 @@ approaches, LOV, MC and `--state-at`. They do not affect a two-body fit when
 
 Use `--help` for weighting, clipping, non-gravitational fitting, close approaches,
 LOV and diagnostic options. `--survey-integrator` selects survey propagation;
-the nominal fit retains its existing RA15 policy. OEF/RWO export uses Core's
-shared `Exporter` and reports the output directory.
+the nominal fit retains its existing RA15 policy. After convergence, the CLI
+prints the directory containing the same [solution files](../wiki/src/content/docs/reference/formats.md#orbit-solution)
+as the desktop application. A non-solar centre adds `orbit_planetocentric.txt`.
 
 Both MC methods use the same interval engine as Risk Monitor. Times are MJD TDB;
 the start must be at or after the fit epoch. If omitted, the start is the fit

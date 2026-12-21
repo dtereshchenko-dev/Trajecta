@@ -13,6 +13,8 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
+#include <QPointer>
+#include <QProgressDialog>
 #include <QQuaternion>
 #include <QRegularExpression>
 #include <QDirIterator>
@@ -36,6 +38,7 @@
 #include <QtCharts/QScatterSeries>
 #include <QtCharts/QChart>
 #include <QtCharts/QLineSeries>
+#include <orbital_core/Exporter.h>
 #include "app/ApplicationSession.h"
 #include "features/solution/ResidualMarker.h"
 #include "geometry/OrbitGeometry.h"
@@ -50,6 +53,9 @@
 #include <orbital_core/TimeScale.h>
 #include <orbital_core/hazard/EquinoctialCoordinates.h>
 #include <orbital_core/hazard/BodyFixedFrame.h>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 class TestWorkspace : public QObject {
 	Q_OBJECT
@@ -105,6 +111,7 @@ class TestWorkspace : public QObject {
 		qmlRegisterUncreatableType<CalculationSettingsModel>("TrajectaUI", 1, 0, "CalculationSettingsModel",
 		                                                     "Session-owned");
 		qmlRegisterUncreatableType<DataSourcesModel>("TrajectaUI", 1, 0, "DataSourcesModel", "Session-owned");
+		qmlRegisterUncreatableType<PlanetaryDownload>("TrajectaUI", 1, 0, "PlanetaryDownload", "Session-owned");
 		qmlRegisterUncreatableType<Sb441Download>("TrajectaUI", 1, 0, "Sb441Download", "Session-owned");
 		qmlRegisterUncreatableType<ObservatoryUpdate>("TrajectaUI", 1, 0, "ObservatoryUpdate", "Session-owned");
 		qmlRegisterUncreatableType<EarthPckUpdate>("TrajectaUI", 1, 0, "EarthPckUpdate", "Session-owned");
@@ -254,8 +261,8 @@ class TestWorkspace : public QObject {
 			QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point.toPoint());
 			QCOMPARE(observations->selectedSourceRow(), 2);
 		}
-		QVERIFY(QMetaObject::invokeMethod(ra, "zoomAt", Q_ARG(QVariant, 100), Q_ARG(QVariant, 100),
-		                                  Q_ARG(QVariant, 0.5)));
+		QVERIFY(
+		    QMetaObject::invokeMethod(ra, "zoomAt", Q_ARG(QVariant, 100), Q_ARG(QVariant, 100), Q_ARG(QVariant, 0.5)));
 		QVERIFY(ra->property("viewAdjusted").toBool());
 		QVERIFY(session.solution()->publish(fixture(), "updated"));
 		QVERIFY(!ra->property("viewAdjusted").toBool());
@@ -295,8 +302,8 @@ class TestWorkspace : public QObject {
 			QVERIFY(plot->property("viewAdjusted").toBool());
 			QVERIFY(reset->isEnabled());
 			const double fraction = (local.x() - area.x()) / area.width();
-			QVERIFY(std::abs((original.x() + fraction * original.width()) -
-			                 (zoomed.x() + fraction * zoomed.width())) < 1e-7);
+			QVERIFY(std::abs((original.x() + fraction * original.width()) - (zoomed.x() + fraction * zoomed.width())) <
+			        1e-7);
 			QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, position.toPoint());
 			QTest::mouseMove(window, (position + QPointF(30, 15)).toPoint(), 20);
 			QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, (position + QPointF(30, 15)).toPoint());
@@ -367,7 +374,8 @@ class TestWorkspace : public QObject {
 			const auto captures = qEnvironmentVariable("ORBITAL_UI_CAPTURES");
 			if (!captures.isEmpty()) {
 				QVERIFY(QDir().mkpath(captures));
-				QVERIFY(window->grabWindow().save(captures + "/residual-resize-" + QString::number(size.width()) + ".png"));
+				QVERIFY(
+				    window->grabWindow().save(captures + "/residual-resize-" + QString::number(size.width()) + ".png"));
 			}
 		}
 		QVERIFY(QMetaObject::invokeMethod(plot, "resetView"));
@@ -588,6 +596,501 @@ class TestWorkspace : public QObject {
 		                       "load|Cannot open|recursive rearrange).*"));
 	}
 
+	void planetaryStartupDiscardsLegacyPendingWithoutReadingFiles()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto previousDirectory = orbital_core::ephemerisDataDirectory();
+		const auto restoreDirectory = qScopeGuard([&] { orbital_core::setEphemerisDataDirectory(previousDirectory); });
+		auto original = previousDirectory / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(original))
+			original = getExecutableDir() / "linux_p1550p2650.440";
+		if (!std::filesystem::is_regular_file(original))
+			QSKIP("A DE440 kernel is needed for the replacement test");
+		const QString previous = QString::fromStdWString(original.wstring());
+		const QString retained = directory.filePath("linux_p1550p2650.440");
+		QVERIFY(QFile::copy(previous, retained));
+		orbital_core::setEphemerisDataDirectory(directory.path().toStdWString());
+		QFile bad(directory.filePath("pending-linux_m13000p17000.441"));
+		QVERIFY(bad.open(QIODevice::WriteOnly));
+		QCOMPARE(bad.write("partial kernel"), qint64(14));
+		bad.close();
+		QSettings settings;
+		settings.setValue("dataSources/planetaryActive", 440);
+		settings.setValue("dataSources/planetaryPending", 441);
+		settings.setValue("dataSources/planetaryPrevious", 440);
+		settings.sync();
+		const auto restoreSettings = qScopeGuard([&] {
+			QSettings s;
+			s.remove("dataSources/planetaryActive");
+			s.remove("dataSources/planetaryPending");
+			s.remove("dataSources/planetaryPendingPath");
+			s.remove("dataSources/planetaryPendingSize");
+			s.remove("dataSources/planetaryPendingModified");
+			s.remove("dataSources/planetaryPrevious");
+			s.remove("dataSources/planetaryCleanup");
+		});
+		int progressCalls = 0;
+		auto source =
+		    PlanetaryDownload::createSource([&](const PlanetaryDownload::VerificationProgress&) { ++progressCalls; });
+		QVERIFY(source->isAvailable());
+		QCOMPARE(source->version(), 440);
+		QCOMPARE(progressCalls, 0);
+		QVERIFY(QFileInfo::exists(retained));
+		QVERIFY(QFileInfo::exists(bad.fileName()));
+		QVERIFY(!QSettings().contains("dataSources/planetaryPending"));
+		QVERIFY(PlanetaryDownload::startupMessage().contains("Select it again"));
+	}
+
+	void missingPendingEphemerisAllowsRetry()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto previousDirectory = orbital_core::ephemerisDataDirectory();
+		const auto restore = qScopeGuard([&] {
+			orbital_core::setEphemerisDataDirectory(previousDirectory);
+			QSettings s;
+			for (const auto* key :
+			     {"planetaryActive", "planetaryActivePath", "planetaryPath441", "planetaryPending",
+			      "planetaryPendingPath", "planetaryPendingSize", "planetaryPendingModified", "planetaryPrevious"})
+				s.remove(QStringLiteral("dataSources/") + QLatin1String(key));
+		});
+		orbital_core::setEphemerisDataDirectory(directory.path().toStdWString());
+		QSettings settings;
+		settings.setValue("dataSources/planetaryActive", 441);
+		settings.setValue("dataSources/planetaryActivePath", directory.filePath("active.441"));
+		settings.setValue("dataSources/planetaryPending", 440);
+		settings.setValue("dataSources/planetaryPrevious", 441);
+		settings.setValue("dataSources/planetaryPendingPath", directory.filePath("missing.440"));
+		settings.setValue("dataSources/planetaryPendingSize", 102272352);
+		settings.setValue("dataSources/planetaryPendingModified", 12345);
+		settings.sync();
+		auto source = PlanetaryDownload::createSource({}, [] { return true; });
+		QCOMPARE(PlanetaryDownload::pendingVersion(), 440);
+		QVERIFY(PlanetaryDownload::startupMessage().contains("cancelled"));
+		source = PlanetaryDownload::createSource();
+		QCOMPARE(PlanetaryDownload::pendingVersion(), 0);
+		QVERIFY(PlanetaryDownload::startupMessage().contains("could not be verified"));
+		QCOMPARE(QSettings().value("dataSources/planetaryActive").toInt(), 441);
+		QVERIFY(!QSettings().contains("dataSources/planetaryActivePath"));
+		QCOMPARE(QSettings().value("dataSources/planetaryPath441").toString(), directory.filePath("active.441"));
+		for (const auto* key :
+		     {"planetaryPendingPath", "planetaryPendingSize", "planetaryPendingModified", "planetaryPrevious"})
+			QVERIFY(!QSettings().contains(QStringLiteral("dataSources/") + QLatin1String(key)));
+		PlanetaryDownload download;
+		QVERIFY(!download.pending());
+	}
+
+	void activeEphemerisUsesVersionAndMigratesLegacyPath()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto previousDirectory = orbital_core::ephemerisDataDirectory();
+		const auto restore = qScopeGuard([&] {
+			orbital_core::setEphemerisDataDirectory(previousDirectory);
+			QSettings().remove("dataSources");
+		});
+		const auto original = previousDirectory / "linux_p1550p2650.440";
+		if (!std::filesystem::is_regular_file(original))
+			QSKIP("A DE440 kernel is needed for the migration test");
+		const auto managed = std::filesystem::path(directory.path().toStdWString());
+		const auto canonical = managed / "linux_p1550p2650.440";
+		std::error_code ec;
+		std::filesystem::create_hard_link(original, canonical, ec);
+		if (ec)
+			QSKIP("Cannot create temporary hard links on this filesystem");
+		orbital_core::setEphemerisDataDirectory(managed);
+		QSettings().remove("dataSources");
+		QSettings settings;
+		settings.setValue("dataSources/planetaryActive", 440);
+		settings.setValue("dataSources/planetaryActivePath", QString::fromStdWString(canonical.wstring()));
+		settings.setValue("dataSources/planetaryPath440", QString::fromStdWString(canonical.wstring()));
+		settings.sync();
+		auto source = PlanetaryDownload::createSource();
+		QVERIFY(source->isAvailable());
+		QCOMPARE(source->version(), 440);
+		QVERIFY(!QSettings().contains("dataSources/planetaryActivePath"));
+		QVERIFY(!QSettings().contains("dataSources/planetaryPath440"));
+		source.reset();
+		const QFileInfo canonicalInfo(QString::fromStdWString(canonical.wstring()));
+		settings.setValue("dataSources/planetaryPending", 440);
+		settings.setValue("dataSources/planetaryPendingPath", canonicalInfo.absoluteFilePath());
+		settings.setValue("dataSources/planetaryPendingSize", canonicalInfo.size());
+		settings.setValue("dataSources/planetaryPendingModified", canonicalInfo.lastModified().toMSecsSinceEpoch());
+		settings.sync();
+		source = PlanetaryDownload::createSource();
+		QVERIFY(source->isAvailable());
+		QCOMPARE(QSettings().value("dataSources/planetaryActive").toInt(), 440);
+		QVERIFY(!QSettings().contains("dataSources/planetaryActivePath"));
+		QVERIFY(!QSettings().contains("dataSources/planetaryPath440"));
+		QCOMPARE(PlanetaryDownload::pendingVersion(), 0);
+		source.reset();
+		settings.setValue("dataSources/planetaryActivePath", QString::fromStdWString(original.wstring()));
+		settings.sync();
+		source = PlanetaryDownload::createSource();
+		QVERIFY(source->isAvailable());
+		QCOMPARE(QString::fromStdString(source->sourcePath()), QString::fromStdWString(original.wstring()));
+		QVERIFY(!QSettings().contains("dataSources/planetaryActivePath"));
+		QCOMPARE(QSettings().value("dataSources/planetaryPath440").toString(),
+		         QString::fromStdWString(original.wstring()));
+		source.reset();
+		source = PlanetaryDownload::createSource();
+		QVERIFY(source->isAvailable());
+		QCOMPARE(QString::fromStdString(source->sourcePath()), QString::fromStdWString(original.wstring()));
+		QVERIFY(std::filesystem::exists(original));
+		QVERIFY(std::filesystem::exists(canonical));
+	}
+
+	void verifiedEphemerisKeepsOriginalFilenameWithoutOverwrite()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const QString temporary = directory.filePath(".linux_p1550p2650.440.test.part");
+		const QString destination = directory.filePath("linux_p1550p2650.440");
+		QFile input(temporary);
+		QVERIFY(input.open(QIODevice::WriteOnly));
+		QCOMPARE(input.write("verified"), qint64(8));
+		input.close();
+		QString error;
+		QVERIFY2(planetary_download_detail::installVerifiedFile(temporary, destination, &error), qPrintable(error));
+		QVERIFY(!QFileInfo::exists(temporary));
+		QFile result(destination);
+		QVERIFY(result.open(QIODevice::ReadOnly));
+		QCOMPARE(result.readAll(), QByteArray("verified"));
+		result.close();
+		QVERIFY(input.open(QIODevice::WriteOnly));
+		QCOMPARE(input.write("new data"), qint64(8));
+		input.close();
+		QVERIFY(!planetary_download_detail::installVerifiedFile(temporary, destination, &error));
+		QVERIFY(!error.isEmpty());
+		QVERIFY(QFileInfo::exists(temporary));
+		QVERIFY(result.open(QIODevice::ReadOnly));
+		QCOMPARE(result.readAll(), QByteArray("verified"));
+	}
+
+	void planetaryStartupRetainsPreviousFileOnSettingsFailure()
+	{
+#ifndef Q_OS_WIN
+		QSKIP("This test uses a Windows exclusive file lock");
+#else
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto previousDirectory = orbital_core::ephemerisDataDirectory();
+		auto original = previousDirectory / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(original))
+			original = getExecutableDir() / "linux_p1550p2650.440";
+		if (!std::filesystem::is_regular_file(original))
+			QSKIP("A DE440 kernel is needed for the replacement test");
+		HANDLE lock = INVALID_HANDLE_VALUE;
+		const auto restore = qScopeGuard([&] {
+			if (lock != INVALID_HANDLE_VALUE)
+				CloseHandle(lock);
+			orbital_core::setEphemerisDataDirectory(previousDirectory);
+			QSettings s;
+			s.remove("dataSources/planetaryActive");
+			s.remove("dataSources/planetaryPending");
+			s.remove("dataSources/planetaryPendingPath");
+			s.remove("dataSources/planetaryPendingSize");
+			s.remove("dataSources/planetaryPendingModified");
+			s.remove("dataSources/planetaryPrevious");
+			s.remove("dataSources/planetaryCleanup");
+		});
+		const auto destination = std::filesystem::path(directory.path().toStdWString());
+		std::error_code ec;
+		std::filesystem::create_hard_link(original, destination / "linux_p1550p2650.440", ec);
+		if (ec)
+			QSKIP("Cannot create temporary hard links on this filesystem");
+		std::filesystem::create_hard_link(original, destination / "pending-linux_p1550p2650.440", ec);
+		QVERIFY2(!ec, ec.message().c_str());
+		QFile previous(directory.filePath("linux_m13000p17000.441"));
+		QVERIFY(previous.open(QIODevice::WriteOnly));
+		QCOMPARE(previous.write("retain"), qint64(6));
+		previous.close();
+		orbital_core::setEphemerisDataDirectory(destination);
+		QSettings settings;
+		settings.setValue("dataSources/planetaryActive", 440);
+		settings.setValue("dataSources/planetaryPending", 440);
+		settings.setValue("dataSources/planetaryPrevious", 441);
+		settings.setValue("dataSources/planetaryPendingPath", directory.filePath("pending-linux_p1550p2650.440"));
+		settings.setValue("dataSources/planetaryPendingSize", 0);
+		settings.setValue("dataSources/planetaryPendingModified", 0);
+		settings.sync();
+		const auto settingsPath = settings.fileName().toStdWString();
+		auto source = PlanetaryDownload::createSource([&](const PlanetaryDownload::VerificationProgress& p) {
+			if (p.completed == p.total && lock == INVALID_HANDLE_VALUE)
+				lock = CreateFileW(settingsPath.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+				                   nullptr);
+		});
+		QVERIFY(lock != INVALID_HANDLE_VALUE);
+		QVERIFY(source->isAvailable());
+		QCOMPARE(source->version(), 440);
+		QVERIFY(QFileInfo::exists(previous.fileName()));
+		QVERIFY(PlanetaryDownload::startupMessage().contains("could not be saved"));
+		CloseHandle(lock);
+		lock = INVALID_HANDLE_VALUE;
+		QSettings verify;
+		verify.sync();
+		QCOMPARE(PlanetaryDownload::pendingVersion(), 440);
+		QCOMPARE(verify.value("dataSources/planetaryPrevious").toInt(), 441);
+		QVERIFY(QFileInfo::exists(previous.fileName()));
+#endif
+	}
+
+	void planetaryDirectSelectionRechecksChangedFile()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto previousDirectory = orbital_core::ephemerisDataDirectory();
+		const auto previousExecutable = getExecutableDir();
+		auto* previousSource = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([&] {
+			setDefaultEphemerisSource(previousSource);
+			orbital_core::setEphemerisDataDirectory(previousDirectory);
+			getExecutableDir() = previousExecutable;
+			QSettings().remove("dataSources");
+		});
+		auto original = previousDirectory / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(original))
+			original = previousExecutable / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(original))
+			QSKIP("A DE440 kernel is needed for this test");
+		const QString input = QString::fromStdWString(original.wstring());
+		const QString local = directory.filePath("linux_p1550p2650.440");
+		QVERIFY(QFile::copy(input, local));
+		const auto managed = directory.filePath("managed");
+		QVERIFY(QDir().mkpath(managed));
+		getExecutableDir() = directory.path().toStdWString();
+		orbital_core::setEphemerisDataDirectory(managed.toStdWString());
+		setDefaultEphemerisSource(nullptr);
+		QSettings().remove("dataSources");
+		QSettings settings;
+		settings.setValue("dataSources/planetaryActive", 440);
+		settings.setValue("dataSources/planetaryActivePath", input);
+		settings.sync();
+		PlanetaryDownload download;
+		QSignalSpy installed(&download, &PlanetaryDownload::installed);
+		download.useLocal();
+		QTRY_COMPARE_WITH_TIMEOUT(installed.size(), 1, 60000);
+		QVERIFY(!PlanetaryDownload::verifiedPendingPath().isEmpty());
+		QVERIFY(!QFileInfo::exists(managed + "/pending-linux_p1550p2650.440"));
+		QVERIFY(!QFileInfo::exists(managed + "/linux_p1550p2650.440"));
+		QFile changed(local);
+		QVERIFY(changed.open(QIODevice::ReadWrite));
+		QVERIFY(changed.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-3600), QFileDevice::FileModificationTime));
+		changed.close();
+		QVERIFY(PlanetaryDownload::verifiedPendingPath().isEmpty());
+		qint64 checked = 0;
+		auto source = PlanetaryDownload::createSource(
+		    [&](const PlanetaryDownload::VerificationProgress& p) { checked = p.completed; });
+		QVERIFY(source->isAvailable());
+		QCOMPARE(checked, qint64(102272352));
+		QCOMPARE(PlanetaryDownload::pendingVersion(), 0);
+		source.reset();
+		settings.setValue("dataSources/planetaryActivePath", input);
+		settings.sync();
+		download.useLocal();
+		QTRY_COMPARE_WITH_TIMEOUT(installed.size(), 2, 60000);
+		QVERIFY(changed.open(QIODevice::ReadWrite));
+		QVERIFY(changed.seek(0));
+		QCOMPARE(changed.write("X", 1), qint64(1));
+		changed.close();
+		QVERIFY(PlanetaryDownload::verifiedPendingPath().isEmpty());
+		checked = 0;
+		source = PlanetaryDownload::createSource(
+		    [&](const PlanetaryDownload::VerificationProgress& p) { checked = p.completed; });
+		QVERIFY(source->isAvailable());
+		QCOMPARE(source->version(), 440);
+		QVERIFY(checked > 0);
+		QCOMPARE(PlanetaryDownload::pendingVersion(), 0);
+		QVERIFY(!PlanetaryDownload::startupMessage().isEmpty());
+		QVERIFY(QFileInfo::exists(local));
+		QVERIFY(QFileInfo::exists(input));
+	}
+
+	void planetaryRemoveOnlyOwnedInactiveManagedFile()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto previousDirectory = orbital_core::ephemerisDataDirectory();
+		auto* previousSource = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([&] {
+			setDefaultEphemerisSource(previousSource);
+			orbital_core::setEphemerisDataDirectory(previousDirectory);
+			QSettings().remove("dataSources");
+		});
+		auto original = previousDirectory / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(original))
+			original = getExecutableDir() / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(original))
+			QSKIP("A DE440 kernel is needed for this test");
+		const auto bytes = QString::fromStdWString(original.wstring()).toUtf8();
+		DE440Source active(std::string_view(bytes.constData(), static_cast<size_t>(bytes.size())));
+		QVERIFY(active.isAvailable());
+		setDefaultEphemerisSource(&active);
+		const auto managed = directory.filePath("managed");
+		QVERIFY(QDir().mkpath(managed));
+		orbital_core::setEphemerisDataDirectory(managed.toStdWString());
+		QSettings().remove("dataSources");
+		const QString owned = managed + "/downloaded.441";
+		QFile file(owned);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		QCOMPARE(file.write("test"), qint64(4));
+		file.close();
+		QSettings settings;
+		settings.setValue("dataSources/planetaryOwnedPath441", owned);
+		settings.setValue("dataSources/planetaryOwnedSize441", QFileInfo(owned).size());
+		settings.setValue("dataSources/planetaryOwnedModified441", QFileInfo(owned).lastModified().toMSecsSinceEpoch());
+		settings.setValue("dataSources/planetaryPath441", owned);
+		settings.sync();
+		PlanetaryDownload download;
+		download.setSelectedVersion(441);
+		QVERIFY(download.selectedRemovable());
+		QVERIFY(file.open(QIODevice::ReadWrite));
+		QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-3600), QFileDevice::FileModificationTime));
+		file.close();
+		QVERIFY(!download.selectedRemovable());
+		download.removeSelected();
+		QVERIFY(QFileInfo::exists(owned));
+		settings.setValue("dataSources/planetaryOwnedModified441", QFileInfo(owned).lastModified().toMSecsSinceEpoch());
+		settings.sync();
+		QVERIFY(download.selectedRemovable());
+		download.removeSelected();
+		QVERIFY(!QFileInfo::exists(owned));
+		QVERIFY(!download.selectedRemovable());
+		const QString external = directory.filePath("external.441");
+		QFile externalFile(external);
+		QVERIFY(externalFile.open(QIODevice::WriteOnly));
+		QCOMPARE(externalFile.write("keep"), qint64(4));
+		externalFile.close();
+		settings.setValue("dataSources/planetaryOwnedPath441", external);
+		settings.setValue("dataSources/planetaryOwnedSize441", QFileInfo(external).size());
+		settings.setValue("dataSources/planetaryOwnedModified441",
+		                  QFileInfo(external).lastModified().toMSecsSinceEpoch());
+		settings.sync();
+		QVERIFY(!download.selectedRemovable());
+		download.removeSelected();
+		QVERIFY(QFileInfo::exists(external));
+		download.setSelectedVersion(440);
+		QVERIFY(!download.selectedRemovable());
+		settings.setValue("dataSources/planetaryPending", 441);
+		settings.setValue("dataSources/planetaryPrevious", 440);
+		settings.setValue("dataSources/planetaryPendingPath", external);
+		settings.sync();
+		PlanetaryDownload pending;
+		QVERIFY(pending.pending());
+		QCOMPARE(pending.selectedVersion(), 441);
+		pending.setSelectedVersion(440);
+		QCOMPARE(pending.selectedVersion(), 440);
+		pending.applySelection();
+		QVERIFY(!pending.pending());
+		QVERIFY(QFileInfo::exists(external));
+		QVERIFY(QFileInfo::exists(QString::fromStdWString(original.wstring())));
+	}
+
+	void planetaryLocalReplacementRoundTrip()
+	{
+		const auto de441 = qEnvironmentVariable("TRAJECTA_TEST_DE441");
+		if (de441.isEmpty())
+			QSKIP("Set TRAJECTA_TEST_DE441 to the full JPL kernel");
+		const auto previousDirectory = orbital_core::ephemerisDataDirectory();
+		const auto previousExecutable = getExecutableDir();
+		auto* previousSource = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([&] {
+			setDefaultEphemerisSource(previousSource);
+			orbital_core::setEphemerisDataDirectory(previousDirectory);
+			getExecutableDir() = previousExecutable;
+			QSettings s;
+			s.remove("dataSources");
+		});
+		QTemporaryDir temporary;
+		QVERIFY(temporary.isValid());
+		const auto root = std::filesystem::path(temporary.path().toStdWString()) /
+		                  std::filesystem::path(u8"\u0422\u0435\u0441\u0442");
+		const auto data = root / "data", local = root / "local";
+		QVERIFY(QDir().mkpath(QString::fromStdWString(data.wstring())));
+		QVERIFY(QDir().mkpath(QString::fromStdWString(local.wstring())));
+		auto original440 = previousDirectory / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(original440))
+			original440 = previousExecutable / "linux_p1550p2650.440";
+		const auto original441 = std::filesystem::path(de441.toStdWString());
+		std::error_code ec;
+		std::filesystem::create_hard_link(original440, data / "linux_p1550p2650.440", ec);
+		if (ec)
+			QSKIP("Cannot create temporary hard links on this filesystem");
+		std::filesystem::create_hard_link(original440, local / "linux_p1550p2650.440", ec);
+		QVERIFY2(!ec, ec.message().c_str());
+		std::filesystem::create_hard_link(original441, local / "linux_m13000p17000.441", ec);
+		QVERIFY2(!ec, ec.message().c_str());
+		orbital_core::setEphemerisDataDirectory(data);
+		getExecutableDir() = local;
+		QSettings().remove("dataSources");
+		auto source = std::make_unique<DE440Source>();
+		QVERIFY(source->isAvailable());
+		setDefaultEphemerisSource(source.get());
+		PlanetaryDownload download;
+		QCOMPARE(download.activeVersion(), 440);
+		QVERIFY(download.localAvailable());
+		QSignalSpy installed(&download, &PlanetaryDownload::installed);
+		int heartbeats = 0;
+		QTimer heartbeat;
+		heartbeat.setInterval(25);
+		connect(&heartbeat, &QTimer::timeout, this, [&] {
+			if (download.running())
+				++heartbeats;
+		});
+		heartbeat.start();
+		QElapsedTimer responsive;
+		responsive.start();
+		download.useLocal();
+		QTRY_VERIFY_WITH_TIMEOUT(heartbeats >= 2 || !download.running(), 5000);
+		QVERIFY2(responsive.elapsed() < 5000, "The UI event loop was blocked while verifying the local ephemeris");
+		download.cancel();
+		QTRY_VERIFY_WITH_TIMEOUT(!download.running(), 30000);
+		heartbeat.stop();
+		if (download.pending())
+			download.discardPending();
+		QVERIFY(!download.pending());
+		installed.clear();
+		QVERIFY(std::filesystem::exists(data / "linux_p1550p2650.440"));
+		download.useLocal();
+		QTRY_COMPARE_WITH_TIMEOUT(installed.size(), 1, 180000);
+		QVERIFY(download.pending());
+		QVERIFY(download.message().isEmpty());
+		QVERIFY(std::filesystem::exists(data / "linux_p1550p2650.440"));
+		QVERIFY(!PlanetaryDownload::verifiedPendingPath().isEmpty());
+		QVERIFY(!std::filesystem::exists(data / "pending-linux_m13000p17000.441"));
+		setDefaultEphemerisSource(nullptr);
+		source.reset();
+		int startupProgress = 0;
+		source =
+		    PlanetaryDownload::createSource([&](const PlanetaryDownload::VerificationProgress&) { ++startupProgress; });
+		QVERIFY2(source->isAvailable(), qPrintable(PlanetaryDownload::startupMessage()));
+		QCOMPARE(source->version(), 441);
+		QCOMPARE(startupProgress, 0);
+		QVERIFY(std::filesystem::exists(data / "linux_p1550p2650.440"));
+		QVERIFY(std::filesystem::exists(local / "linux_m13000p17000.441"));
+		QVERIFY(!std::filesystem::exists(data / "linux_m13000p17000.441"));
+		QVERIFY(!download.pending());
+		setDefaultEphemerisSource(source.get());
+		QCOMPARE(download.targetVersion(), 440);
+		QVERIFY(download.localAvailable());
+		download.useLocal();
+		QTRY_COMPARE_WITH_TIMEOUT(installed.size(), 2, 180000);
+		QVERIFY(!PlanetaryDownload::verifiedPendingPath().isEmpty());
+		setDefaultEphemerisSource(nullptr);
+		source.reset();
+		startupProgress = 0;
+		source =
+		    PlanetaryDownload::createSource([&](const PlanetaryDownload::VerificationProgress&) { ++startupProgress; });
+		QVERIFY2(source->isAvailable(), qPrintable(PlanetaryDownload::startupMessage()));
+		QCOMPARE(source->version(), 440);
+		QCOMPARE(startupProgress, 0);
+		QVERIFY(std::filesystem::exists(local / "linux_m13000p17000.441"));
+		QVERIFY(std::filesystem::exists(data / "linux_p1550p2650.440"));
+		QVERIFY(std::filesystem::exists(original440));
+		QVERIFY(std::filesystem::exists(original441));
+	}
+
 	void dataSourcesRejectMalformedFiles()
 	{
 		QTemporaryDir directory;
@@ -604,7 +1107,7 @@ class TestWorkspace : public QObject {
 		QVERIFY(!sources.hasWarning());
 		sources.refresh();
 		QTRY_VERIFY_WITH_TIMEOUT(!sources.checking(), 30000);
-		QTRY_COMPARE_WITH_TIMEOUT(sources.entries().size(), 12, 30000);
+		QTRY_COMPARE_WITH_TIMEOUT(sources.entries().size(), 11, 30000);
 		bool found = false, foundEfcc18 = false, foundFcct14 = false;
 		for (const auto& value : sources.entries()) {
 			const auto entry = value.toMap();
@@ -613,10 +1116,8 @@ class TestWorkspace : public QObject {
 			if (id == "debias_efcc18") {
 				foundEfcc18 = true;
 				QCOMPARE(entry.value("title").toString(), QString("Astrometric debias: EFCC18"));
-			} else if (id == "debias_fcct14") {
+			} else if (id == "debias_fcct14")
 				foundFcct14 = true;
-				QCOMPARE(entry.value("title").toString(), QString("Astrometric debias: FCCT14"));
-			}
 			if (entry.value("id") != "weights")
 				continue;
 			found = true;
@@ -625,7 +1126,7 @@ class TestWorkspace : public QObject {
 		}
 		QVERIFY(found);
 		QVERIFY(foundEfcc18);
-		QVERIFY(foundFcct14);
+		QVERIFY(!foundFcct14);
 		QVERIFY(sources.hasWarning());
 	}
 
@@ -658,6 +1159,115 @@ class TestWorkspace : public QObject {
 		QTRY_VERIFY_WITH_TIMEOUT(!weightEntry().value("onDisk").toBool(), 30000);
 		QVERIFY(sources.restartRequired());
 		QVERIFY(sources.unavailableCount() > 0);
+	}
+
+	void dataSourcesNavigationDistinguishesCriticalAndOptional()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto previousBase = getExecutableDir();
+		auto* previousSource = getDefaultEphemerisSource();
+		auto* previousAsteroids = getDefaultAsteroidSource();
+		const auto restore = qScopeGuard([&] {
+			setDefaultEphemerisSource(previousSource);
+			setDefaultAsteroidSource(previousAsteroids);
+			getExecutableDir() = previousBase;
+		});
+		const auto sourcePath = orbital_core::ephemerisDataDirectory() / "linux_p1550p2650.440";
+		if (!std::filesystem::is_regular_file(sourcePath))
+			QSKIP("A DE440 kernel is needed for this test");
+		const auto utf8 = QString::fromStdWString(sourcePath.wstring()).toUtf8();
+		DE440Source source(std::string_view(utf8.constData(), static_cast<size_t>(utf8.size())));
+		QVERIFY(source.isAvailable());
+		getExecutableDir() = directory.path().toStdWString();
+		setDefaultEphemerisSource(&source);
+		setDefaultAsteroidSource(nullptr);
+		FitSettingsAggregator settings;
+		settings.perturbations()->setProperty("enabled", false);
+		settings.perturbations()->setUseSb441(false);
+		settings.weighting()->setProperty("useWeights", false);
+		settings.weighting()->setProperty("debiasEnabled", false);
+		ApplicationSession session(settings);
+		session.setTheme("graphite");
+		QTRY_VERIFY_WITH_TIMEOUT(session.dataSources()->checked() && !session.dataSources()->checking(), 30000);
+		QVERIFY(session.dataSources()->observationsAvailable());
+		QCOMPARE(session.dataSources()->selectedUnavailableCount(), 0);
+		QVERIFY(session.dataSources()->hasWarning());
+		QQmlApplicationEngine engine;
+		engine.setImportPathList({QLibraryInfo::path(QLibraryInfo::QmlImportsPath)});
+		engine.setInitialProperties({{"session", QVariant::fromValue(&session)}});
+		engine.load(QUrl::fromLocalFile(QStringLiteral(ORBITAL_UI_SOURCE_DIR) + "/qml/shell/WorkspaceWindow.qml"));
+		QVERIFY(!engine.rootObjects().isEmpty());
+		auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().front());
+		QVERIFY(window);
+		QTRY_VERIFY(window->isVisible());
+		auto* button = findItem(window->contentItem(), "data-sources-button");
+		QVERIFY(button);
+		auto* icon = findItem(button, "navigation-warning");
+		QVERIFY(icon);
+		QTRY_VERIFY(icon->isVisible());
+		QVERIFY(!button->property("critical").toBool());
+		QCOMPARE(icon->property("color").value<QColor>(), QColor("#d6a24a"));
+		setDefaultEphemerisSource(nullptr);
+		session.dataSources()->refresh();
+		QTRY_VERIFY_WITH_TIMEOUT(!session.dataSources()->checking(), 30000);
+		QVERIFY(session.dataSources()->selectedUnavailableCount() > 0);
+		QVERIFY(session.dataSources()->readinessMessage().contains("Planetary ephemeris"));
+		QTRY_VERIFY(button->property("critical").toBool());
+		QCOMPARE(icon->property("color").value<QColor>(), QColor("#e0736a"));
+		QSettings pendingSettings;
+		const QStringList pendingKeys{"dataSources/planetaryPending", "dataSources/planetaryPendingPath",
+		                              "dataSources/planetaryPendingSize", "dataSources/planetaryPendingModified"};
+		QVariantMap savedPending;
+		for (const auto& key : pendingKeys)
+			if (pendingSettings.contains(key))
+				savedPending.insert(key, pendingSettings.value(key));
+		const auto restorePending = qScopeGuard([&] {
+			for (const auto& key : pendingKeys) {
+				if (savedPending.contains(key))
+					pendingSettings.setValue(key, savedPending.value(key));
+				else
+					pendingSettings.remove(key);
+			}
+			pendingSettings.sync();
+		});
+		const QFileInfo pendingFile(QString::fromStdWString(sourcePath.wstring()));
+		pendingSettings.setValue(pendingKeys[0], 440);
+		pendingSettings.setValue(pendingKeys[1], pendingFile.filePath());
+		pendingSettings.setValue(pendingKeys[2], pendingFile.size());
+		pendingSettings.setValue(pendingKeys[3], pendingFile.lastModified().toMSecsSinceEpoch());
+		pendingSettings.sync();
+		const auto planetaryEntry = [&] {
+			for (const auto& value : session.dataSources()->entries()) {
+				const auto entry = value.toMap();
+				if (entry.value("id") == "planetary")
+					return entry;
+			}
+			return QVariantMap{};
+		};
+		session.dataSources()->refresh();
+		QTRY_VERIFY_WITH_TIMEOUT(!session.dataSources()->checking(), 30000);
+		QCOMPARE(planetaryEntry().value("status").toString(), QStringLiteral("Restart required"));
+		QVERIFY(!planetaryEntry().value("detail").toString().contains("not connected"));
+		QVERIFY(session.dataSources()->selectedUnavailableCount() > 0);
+		pendingSettings.setValue(pendingKeys[2], 1);
+		pendingSettings.sync();
+		session.dataSources()->refresh();
+		QTRY_VERIFY_WITH_TIMEOUT(!session.dataSources()->checking(), 30000);
+		QCOMPARE(planetaryEntry().value("status").toString(), QStringLiteral("Invalid"));
+		setDefaultEphemerisSource(&source);
+		session.dataSources()->refresh();
+		QTRY_VERIFY_WITH_TIMEOUT(!session.dataSources()->checking(), 30000);
+		QCOMPARE(session.dataSources()->selectedUnavailableCount(), 0);
+		settings.perturbations()->setProperty("enabled", true);
+		settings.perturbations()->setUseSb441(true);
+		QTRY_VERIFY(session.dataSources()->selectedUnavailableCount() > 0);
+		QTRY_VERIFY(button->property("critical").toBool());
+		QCOMPARE(icon->property("color").value<QColor>(), QColor("#e0736a"));
+		settings.perturbations()->setUseSb441(false);
+		QTRY_COMPARE(session.dataSources()->selectedUnavailableCount(), 0);
+		QTRY_VERIFY(!button->property("critical").toBool());
+		QCOMPARE(icon->property("color").value<QColor>(), QColor("#d6a24a"));
 	}
 
 	void progressIndicatorStates()
@@ -1119,6 +1729,35 @@ class TestWorkspace : public QObject {
 		const auto config = strewn::atmosphericConvergenceGrid(archive.events[0].entries);
 		QVERIFY(std::abs(config.centerDeg[0] - 0.5 * 180 / Constants::PI) < 1);
 		QVERIFY(config.halfSizeKm[0] > 0);
+	}
+
+	void atmosphereArchiveReadsSolutionPhotometry()
+	{
+		for (const auto format : {orbital_core::OrbitFileFormat::Readable, orbital_core::OrbitFileFormat::Oef}) {
+			QTemporaryDir temp;
+			const auto path = temp.filePath("result.json");
+			atmosphere::saveJson(path, atmosphericArchiveFixture());
+			auto source = fixture();
+			Residual photometry{};
+			photometry.mag = 20.0;
+			photometry.magBand = 'V';
+			photometry.magSigma = 0.5;
+			photometry.helioDistAu = photometry.geoDistAu = 1.0;
+			source.fit.allResiduals.clear();
+			source.fit.residuals.clear();
+			source.fit.residuals.add(photometry);
+			orbital_core::ExportContext context;
+			context.objectName = "Fixture";
+			context.fitResult = &source.fit;
+			context.rootDirectory = std::filesystem::path(temp.filePath("work").toStdWString());
+			context.format = format;
+			(void)orbital_core::Exporter::save(
+			    context, {orbital_core::ExportProduct::StateVectors, orbital_core::ExportProduct::OrbitElements});
+			const auto archive = atmosphere::readArchive(path);
+			QVERIFY(archive.magnitude);
+			QCOMPARE(*archive.magnitude, 20.0);
+			atmosphere::verifyArchive(archive);
+		}
 	}
 
 	void atmosphereArchiveDoesNotFollowAnotherObject()
@@ -2209,6 +2848,21 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model.epochDisplayScale(), QString("TDB"));
 		model.setPosition(1);
 		QVERIFY(model.epochDisplay().startsWith("1965-04-04"));
+		QSignalSpy sceneChanges(&model, &OrbitSceneModel::changed);
+		model.relative()->openCenter(EphemerisPlanet::Moon);
+		QVERIFY(!sceneChanges.isEmpty());
+		QVERIFY(!model.canAnimate());
+		QCOMPARE(model.position(), 0.0);
+		QVERIFY(!model.relative()->relativeAvailable());
+		QVERIFY(!model.relative()->relativeBusy());
+		QVERIFY(model.relative()->relativeCaptures().isEmpty());
+		const int moon = model.relative()->relativePlanets().indexOf("Moon");
+		QCOMPARE(model.relative()->relativePlanetIndex(), moon);
+		model.relative()->calculateRelative("2023-02-25", "2023-02-26", moon, 0.25);
+		QTRY_VERIFY_WITH_TIMEOUT(!model.relative()->relativeBusy(), 10000);
+		QVERIFY2(model.relative()->relativeAvailable(), qPrintable(model.relative()->relativeError()));
+		QVERIFY(model.relative()->lunarFrame());
+		QVERIFY(model.relative()->dynamics().value("hillRadiusKm").toDouble() > 0);
 	}
 
 	void relativeMotionRejectsExcessiveSampling()
@@ -2329,7 +2983,7 @@ class TestWorkspace : public QObject {
 		QVERIFY(l1);
 		QVERIFY(l2);
 		const auto lagrangeAligned = [&]() {
-			const auto expected = sceneModel->relative()->relativeSunDirection() *
+			const auto expected = sceneModel->relative()->relativePrimaryDirection() *
 			                      static_cast<float>(sceneModel->relative()->relativeHillRadius());
 			return (l1->property("position").value<QVector3D>() - expected).length() < 1e-7f &&
 			       (l2->property("position").value<QVector3D>() + expected).length() < 1e-7f;
@@ -2343,7 +2997,7 @@ class TestWorkspace : public QObject {
 		auto* sunArrow = scene->findChild<QObject*>("relative-sun-arrow");
 		QVERIFY(sunArrow);
 		const auto arrowAligned = [&]() {
-			const auto direction = sceneModel->relative()->relativeSunDirection().normalized();
+			const auto direction = sceneModel->relative()->relativePrimaryDirection().normalized();
 			const auto rotation = sunArrow->property("rotation").value<QQuaternion>();
 			return (rotation.rotatedVector(QVector3D(0, 1, 0)) - direction).length() < 1e-5f;
 		};
@@ -2360,7 +3014,7 @@ class TestWorkspace : public QObject {
 			const auto points = rings->property("points").toList();
 			if (points.size() != 256)
 				return false;
-			const auto direction = sceneModel->relative()->relativeSunDirection().normalized();
+			const auto direction = sceneModel->relative()->relativePrimaryDirection().normalized();
 			const auto radius = static_cast<float>(sceneModel->relative()->relativeHillRadius());
 			for (int i = 0; i < points.size(); ++i) {
 				const auto center = direction * (i < 128 ? -radius : radius);
@@ -3151,7 +3805,8 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model.epochMjd(), QString("60000.000000000"));
 		QCOMPARE(model.stateVector().size(), 6);
 		auto physicalState = fixture();
-		physicalState.fit.orbit->setV({1, 2, 3});
+		physicalState.fit.fitEpochOrbit->setEpochMjd(59990);
+		physicalState.fit.fitEpochOrbit->setV({1, 2, 3});
 		model.publish(physicalState, "saved");
 		QCOMPARE(model.stateVector()[3].toDouble(), Constants::GAUSS_K);
 		QScatterSeries series;
@@ -3530,7 +4185,6 @@ class TestWorkspace : public QObject {
 	void equinoctialValuesAndCovarianceEpoch()
 	{
 		namespace equ = orbital_core::hazard::equinoctial;
-		namespace cot = orbital_core::cometary;
 		auto result = fixture();
 		const auto& orbit = *result.fit.orbit;
 		const auto r = orbit.getR(), v = orbit.getV() * Constants::GAUSS_K;
@@ -3546,6 +4200,7 @@ class TestWorkspace : public QObject {
 		uncertainty.cartesianStateCovariance = (toState * expected * toState.transpose()).eval();
 		uncertainty.cartesianStateCovarianceFormal = uncertainty.cartesianStateCovariance;
 		const auto originalStateCovariance = uncertainty.cartesianStateCovariance;
+		uncertainty.fitParameterCovariance = originalStateCovariance;
 		SolutionViewModel model;
 		auto verifyRows = [&] {
 			const auto rows = model.equinoctialElements();
@@ -3566,43 +4221,27 @@ class TestWorkspace : public QObject {
 		for (int i = 0; i < 6; ++i)
 			QCOMPARE(stateSigmas[i].toDouble(), std::sqrt(originalStateCovariance(i, i)));
 
-		const auto conventional = cot::fromCartesian(state).value();
-		const auto cotJacobian = cot::cartesianToElementsJacobian(conventional).value();
-		const equ::Matrix6 cotCovariance = cotJacobian * uncertainty.cartesianStateCovariance * cotJacobian.transpose();
-		equ::Matrix6 toKeplerian = equ::Matrix6::Identity();
-		toKeplerian(0, 0) = 1.0 / (1.0 - orbit.getExcentricity());
-		toKeplerian(0, 1) = orbit.getPerigee() / std::pow(1.0 - orbit.getExcentricity(), 2);
-		uncertainty.elementCovariance = (toKeplerian * cotCovariance * toKeplerian.transpose()).eval();
 		uncertainty.hasElementCovariance = true;
 		uncertainty.derivedSigmas.sigma_Q = 0.04;
 		uncertainty.derivedSigmas.sigma_inv_a = 0.005;
 		uncertainty.derivedSigmas.sigma_n = 0.0002;
 		result.fit.fitEpochOrbit->setEpoch(orbit.getEpoch() - 10);
 		uncertainty.cartesianStateCovariance *= 1e6;
+		uncertainty.fitParameterCovariance = uncertainty.cartesianStateCovariance;
 		QVERIFY(model.publish(result, "equ"));
-		verifyRows();
+		for (const auto& row : model.equinoctialElements())
+			QVERIFY(std::isnan(row.toMap()["sigma"].toDouble()));
+		QCOMPARE(model.fitEpochMjd(), QString("59990.000000000"));
 		QCOMPARE(model.orbit()->sigmaApogee(), 0.04);
 		QCOMPARE(model.orbit()->sigmaReciprocalSemiMajorAxis(), 0.005);
 		QCOMPARE(model.orbit()->sigmaMeanMotion(), Convertors::radiansToDegrees(0.0002));
-		for (const auto& sigma : model.stateVectorSigmas())
-			QVERIFY(std::isnan(sigma.toDouble()));
-		uncertainty.outputStateCovariance = originalStateCovariance;
-		uncertainty.outputStateCovarianceEpochJdTdb = orbit.getEpoch();
-		QVERIFY(model.publish(result, "equ"));
-		for (int i = 0; i < 6; ++i)
-			QCOMPARE(model.stateVectorSigmas()[i].toDouble(), std::sqrt(originalStateCovariance(i, i)));
-		uncertainty.outputStateCovarianceEpochJdTdb -= 1;
-		QVERIFY(model.publish(result, "equ"));
-		for (const auto& sigma : model.stateVectorSigmas())
-			QVERIFY(std::isnan(sigma.toDouble()));
-
-		uncertainty.hasElementCovariance = false;
-		uncertainty.cometaryElementCovariance.emplace();
-		uncertainty.cometaryElementCovariance->covariance = cotCovariance;
-		uncertainty.cometaryElementCovariance->epochJdTdb = orbit.getEpoch();
+		uncertainty.outputCovariance = {orbit.epochMjd(), originalStateCovariance};
 		QVERIFY(model.publish(result, "equ"));
 		verifyRows();
-		uncertainty.cometaryElementCovariance->epochJdTdb -= 1;
+		for (int i = 0; i < 6; ++i)
+			QCOMPARE(model.stateVectorSigmas()[i].toDouble(), std::sqrt(uncertainty.cartesianStateCovariance(i, i)));
+		uncertainty.outputCovariance.epochMjdTdb -= 1;
+
 		QVERIFY(model.publish(result, "equ"));
 		for (const auto& row : model.equinoctialElements())
 			QVERIFY(std::isnan(row.toMap()["sigma"].toDouble()));
@@ -3640,6 +4279,43 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model.rowCount(), 2);
 		model.setResult(fixture());
 		QCOMPARE(model.selectedSourceRow(), -1);
+	}
+
+	void switchingOrbitCenterKeepsFitAndUpdatesReport()
+	{
+		DE440Source de;
+		if (!de.isAvailable())
+			QSKIP("DE440 unavailable");
+		auto* previous = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([previous] { setDefaultEphemerisSource(previous); });
+		setDefaultEphemerisSource(&de);
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		auto result = fixture();
+		result.fit.orbit->setEpochMjd(60010.5);
+		auto context = orbital_core::ExportContext::fromFit(result);
+		context.rootDirectory = directory.path().toStdWString();
+		const auto report = orbital_core::Exporter::save(context, {orbital_core::ExportProduct::StateVectors});
+		const auto relative = report.directory / "orbit_planetocentric.txt";
+		SolutionViewModel model;
+		QVERIFY(model.publish(result, QString::fromStdWString(report.directory.wstring())));
+		const auto original = model.stateVector();
+		QVERIFY(!std::filesystem::exists(relative));
+		const int index = model.orbitCenters().indexOf("Jupiter");
+		QVERIFY(index > 0);
+		model.selectCenter(index);
+		QCOMPARE(model.centerIndex(), index);
+		QVERIFY(std::filesystem::exists(relative));
+		QCOMPARE(model.stateVector(), original);
+
+		model.openRelativeMotion();
+		const auto* motion = model.scene()->relative();
+		QCOMPARE(motion->relativePlanetIndex(), motion->relativePlanets().indexOf("Jupiter"));
+		QVERIFY(!motion->relativeBusy() && !motion->relativeAvailable());
+
+		model.selectCenter(0);
+		QVERIFY(model.relativeOrbit().isEmpty());
+		QVERIFY(!std::filesystem::exists(relative));
 	}
 
 	void equinoctialModeAvailability()
@@ -4422,7 +5098,7 @@ class TestWorkspace : public QObject {
 		auto result = fixture();
 		result.fit.uncertainty.fitParameterCovariance(0, 1) = -2e-9;
 		result.fit.uncertainty.fitParameterCovariance(1, 0) = -2e-9;
-		model.setResult(result.fit);
+		model.setResult(result.fit, orbital_core::makeOrbitView(result).heliocentric);
 		QCOMPARE(model.dimension(), 6);
 		QVERIFY(model.equinoctialAvailable());
 		QVERIFY(model.equinoctial());
@@ -4449,12 +5125,12 @@ class TestWorkspace : public QObject {
 		result.fit.finalNonGrav.setModel(NgModel::Yarkovsky);
 		result.fit.finalNonGrav.setEnabled(true);
 		result.fit.uncertainty.fitParameterCovariance = orbital_core::FitParameterCovariance::Identity(7, 7);
-		model.setResult(result.fit);
+		model.setResult(result.fit, orbital_core::makeOrbitView(result).heliocentric);
 		QCOMPARE(model.dimension(), 7);
 		QCOMPARE(model.headerData(6, Qt::Horizontal, Qt::DisplayRole).toString(), QString("A2"));
 		model.selectCell(0, 6);
 		QCOMPARE(model.selection()["columnUnit"].toString(), QStringLiteral("AU/day\u00b2"));
-		model.setResult({});
+		model.setResult({}, {});
 		QCOMPARE(model.dimension(), 0);
 		QVERIFY(model.epoch().isEmpty());
 		QVERIFY(model.selection().isEmpty());
@@ -4528,7 +5204,7 @@ class TestWorkspace : public QObject {
 		QCOMPARE(model->selection()["rowLabel"].toString(), QString("DT"));
 		if (!captures.isEmpty())
 			QVERIFY(window->grabWindow().save(captures + "/covariance-nongrav.png"));
-		model->setResult({});
+		model->setResult({}, {});
 		QTest::qWait(60);
 		QVERIFY(model->selection().isEmpty());
 		window->close();
@@ -4940,11 +5616,37 @@ class TestWorkspace : public QObject {
 		QVERIFY(std::isnan(solution.normalizedRms()));
 	}
 
+	void initialStateSourceUsesAcceptedSolution()
+	{
+		SolutionViewModel solution;
+		QVERIFY(solution.initialStateSource().isEmpty());
+		auto result = fixture();
+		QVERIFY(solution.publish(result, "unknown"));
+		QVERIFY(solution.initialStateSource().isEmpty());
+		result.initial.orbit = result.fit.orbit;
+		result.initial.method = "Supplied state";
+		result.initial.supplied = true;
+		QVERIFY(solution.publish(result, "file"));
+		QCOMPARE(solution.initialStateSource(), QStringLiteral("file"));
+		result.fit.cancelled = true;
+		result.initial.method = "Gauss";
+		result.initial.supplied = false;
+		QVERIFY(!solution.publish(result, "cancelled"));
+		QCOMPARE(solution.initialStateSource(), QStringLiteral("file"));
+		result.fit.cancelled = false;
+		QVERIFY(solution.publish(result, "automatic"));
+		QCOMPARE(solution.initialStateSource(), QStringLiteral("automatic"));
+	}
+
 	void stationDiagnosticsAndCompactNavigation()
 	{
 		FitSettingsAggregator settings;
 		ApplicationSession session(settings);
-		QVERIFY(session.solution()->publish(fixture(), "test"));
+		auto result = fixture();
+		result.initial.orbit = result.fit.orbit;
+		result.initial.method = "Supplied state";
+		result.initial.supplied = true;
+		QVERIFY(session.solution()->publish(result, "test"));
 		QQmlApplicationEngine engine;
 		engine.setImportPathList({QLibraryInfo::path(QLibraryInfo::QmlImportsPath)});
 		engine.setInitialProperties({{"session", QVariant::fromValue(&session)}});
@@ -4966,6 +5668,15 @@ class TestWorkspace : public QObject {
 		auto* opticalMetric = findItem(window->contentItem(), "solution-optical-rms");
 		auto* normalizedMetric = findItem(window->contentItem(), "solution-normalized-rms");
 		QVERIFY(opticalMetric && normalizedMetric);
+		auto* initialState = findItem(window->contentItem(), "solution-initial-state");
+		auto* initialSource = findItem(window->contentItem(), "solution-initial-state-source");
+		QVERIFY(initialState && initialSource);
+		QTRY_VERIFY(initialState->isVisible());
+		QCOMPARE(initialSource->property("text").toString(), QStringLiteral("File"));
+		result.initial.method = "Gauss";
+		result.initial.supplied = false;
+		QVERIFY(session.solution()->publish(result, "automatic"));
+		QTRY_COMPARE(initialSource->property("text").toString(), QStringLiteral("Automatic"));
 		QTRY_VERIFY(!rail->property("compact").toBool());
 		click(toggle);
 		QTRY_VERIFY(rail->property("compact").toBool());
@@ -5496,6 +6207,163 @@ class TestWorkspace : public QObject {
 		QCOMPARE(updater.availableCount(), 1);
 	}
 
+	void planetaryReplacementControlsPreferLocalFile()
+	{
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const auto oldBase = getExecutableDir();
+		const auto oldDirectory = orbital_core::ephemerisDataDirectory();
+		auto* oldSource = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([&] {
+			setDefaultEphemerisSource(oldSource);
+			getExecutableDir() = oldBase;
+			orbital_core::setEphemerisDataDirectory(oldDirectory);
+		});
+		getExecutableDir() = directory.path().toStdWString();
+		orbital_core::setEphemerisDataDirectory(directory.filePath("managed").toStdWString());
+		setDefaultEphemerisSource(nullptr);
+		QSettings().remove("dataSources/planetaryPending");
+		QFile local(directory.filePath("linux_p1550p2650.440"));
+		QVERIFY(local.open(QIODevice::WriteOnly));
+		QVERIFY(local.resize(102272352));
+		local.close();
+		FitSettingsAggregator settings;
+		ApplicationSession session(settings);
+		QQmlApplicationEngine engine;
+		engine.setImportPathList({QLibraryInfo::path(QLibraryInfo::QmlImportsPath)});
+		engine.setInitialProperties({{"session", QVariant::fromValue(&session)}});
+		engine.load(QUrl::fromLocalFile(QStringLiteral(ORBITAL_UI_SOURCE_DIR) + "/qml/shell/WorkspaceWindow.qml"));
+		QVERIFY(!engine.rootObjects().isEmpty());
+		auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().front());
+		QVERIFY(window);
+		QTRY_VERIFY(window->isVisible());
+		auto* button = findItem(window->contentItem(), "data-sources-button");
+		QVERIFY(button);
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+		                  button->mapToScene({button->width() / 2, button->height() / 2}).toPoint());
+		QTRY_VERIFY(session.dataSources()->checked());
+		auto* choice = findItem(window->contentItem(), "planetary-version");
+		auto* apply = findItem(window->contentItem(), "apply-planetary-version");
+		QVERIFY(choice && apply);
+		QTRY_VERIFY(findItem(window->contentItem(), "download-sb441"));
+		QVERIFY(findItem(window->contentItem(), "download-sb441")->property("primary").toBool());
+		auto* planetary = session.dataSources()->planetaryDownload();
+		const auto applyEnabled = [&] {
+			const auto* item = findItem(window->contentItem(), "apply-planetary-version");
+			return item && item->isEnabled();
+		};
+		const auto applyText = [&] {
+			const auto* item = findItem(window->contentItem(), "apply-planetary-version");
+			return item ? item->property("text").toString() : QString{};
+		};
+		const auto applyPrimary = [&] {
+			const auto* item = findItem(window->contentItem(), "apply-planetary-version");
+			return item && item->property("primary").toBool();
+		};
+		const auto planetaryTitle = [&] {
+			const auto* item = findItem(window->contentItem(), "planetary-ephemeris-title");
+			return item ? item->property("text").toString() : QString{};
+		};
+		QTRY_COMPARE(planetaryTitle(), QStringLiteral("Planetary ephemeris"));
+		auto de440File = oldDirectory / "linux_p1550p2650.440";
+		if (!std::filesystem::exists(de440File))
+			de440File = oldBase / "linux_p1550p2650.440";
+		const auto de440Path = QString::fromStdWString(de440File.wstring()).toUtf8();
+		if (QFileInfo::exists(QString::fromUtf8(de440Path))) {
+			DE440Source source(std::string_view(de440Path.constData(), static_cast<size_t>(de440Path.size())));
+			QVERIFY(source.isAvailable());
+			setDefaultEphemerisSource(&source);
+			session.dataSources()->refresh();
+			QTRY_COMPARE(planetaryTitle(), QStringLiteral("Planetary ephemeris - DE440"));
+			QTRY_VERIFY(!session.dataSources()->checking());
+			QCOMPARE(planetary->selectedVersion(), 440);
+			QTRY_VERIFY(!applyEnabled());
+			planetary->setSelectedVersion(441);
+			QCOMPARE(planetary->selectedVersion(), 441);
+			QVERIFY(!planetary->selectedAvailable());
+			QTRY_VERIFY(applyEnabled());
+			QSettings().setValue("dataSources/planetaryPending", 441);
+			QSettings().setValue("dataSources/planetaryPendingPath", local.fileName());
+			planetary->refresh();
+			QTRY_VERIFY(planetary->pending());
+			QTRY_VERIFY(findItem(window->contentItem(), "planetary-version") &&
+			            findItem(window->contentItem(), "planetary-version")->isVisible());
+			QTRY_VERIFY(findItem(window->contentItem(), "planetary-version") &&
+			            findItem(window->contentItem(), "planetary-version")->isEnabled());
+			QTRY_VERIFY(!applyEnabled());
+			planetary->setSelectedVersion(440);
+			QTRY_VERIFY(applyEnabled());
+			QVERIFY(!findItem(window->contentItem(), "discard-planetary-replacement"));
+			planetary->applySelection();
+			QVERIFY(!planetary->pending());
+			QVERIFY(QFileInfo::exists(local.fileName()));
+			setDefaultEphemerisSource(nullptr);
+			session.dataSources()->refresh();
+			QTRY_COMPARE(planetaryTitle(), QStringLiteral("Planetary ephemeris"));
+			QTRY_VERIFY(!session.dataSources()->checking());
+		}
+		QCOMPARE(planetary->selectedVersion(), 440);
+		QTRY_VERIFY(planetary->selectedAvailable());
+		QTRY_COMPARE(applyText(), QStringLiteral("Apply"));
+		QTRY_VERIFY(!applyPrimary());
+		QVERIFY(local.remove());
+		session.dataSources()->refresh();
+		QTRY_VERIFY(!planetary->selectedAvailable());
+		QTRY_COMPARE(applyText(), QStringLiteral("Download"));
+		QTRY_VERIFY(applyPrimary());
+		QVERIFY(QDir().mkpath(directory.filePath("managed")));
+		QFile managed(directory.filePath("managed/linux_p1550p2650.440"));
+		QVERIFY(managed.open(QIODevice::WriteOnly));
+		QVERIFY(managed.resize(102272352));
+		managed.close();
+		session.dataSources()->refresh();
+		QTRY_VERIFY(planetary->selectedAvailable());
+		QTRY_COMPARE(applyText(), QStringLiteral("Apply"));
+		QTRY_VERIFY(!applyPrimary());
+		session.dataSources()->planetaryDownload()->useLocal();
+		QTRY_VERIFY_WITH_TIMEOUT(!session.dataSources()->planetaryDownload()->running(), 30000);
+		QVERIFY2(!session.dataSources()->planetaryDownload()->localAvailable(),
+		         qPrintable(session.dataSources()->planetaryDownload()->message()));
+		QTRY_VERIFY(!planetary->selectedAvailable());
+		QVERIFY(!session.dataSources()->planetaryDownload()->pending());
+	}
+
+	void planetaryIntegratorDisplaysActiveVersion()
+	{
+		QString path = qEnvironmentVariable("TRAJECTA_TEST_DE441");
+		if (path.isEmpty())
+			path = QString::fromStdWString((orbital_core::ephemerisDataDirectory() / "linux_p1550p2650.440").wstring());
+		if (!QFileInfo::exists(path))
+			QSKIP("A planetary ephemeris is needed for the settings test");
+		const auto utf8 = path.toUtf8();
+		DE440Source source(std::string_view(utf8.constData(), static_cast<size_t>(utf8.size())));
+		QVERIFY(source.isAvailable());
+		auto* previousSource = getDefaultEphemerisSource();
+		const auto restore = qScopeGuard([&] { setDefaultEphemerisSource(previousSource); });
+		setDefaultEphemerisSource(&source);
+		FitSettingsAggregator settings;
+		ApplicationSession session(settings);
+		QQmlApplicationEngine engine;
+		engine.setImportPathList({QLibraryInfo::path(QLibraryInfo::QmlImportsPath)});
+		engine.setInitialProperties({{"session", QVariant::fromValue(&session)}});
+		engine.load(QUrl::fromLocalFile(QStringLiteral(ORBITAL_UI_SOURCE_DIR) + "/qml/shell/WorkspaceWindow.qml"));
+		QVERIFY(!engine.rootObjects().isEmpty());
+		auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().front());
+		QVERIFY(window);
+		QTRY_VERIFY(window->isVisible());
+		auto* button = findItem(window->contentItem(), "settings-button");
+		QVERIFY(button);
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+		                  button->mapToScene({button->width() / 2, button->height() / 2}).toPoint());
+		auto* dialog = window->findChild<QObject*>("calculation-settings-dialog");
+		QVERIFY(dialog);
+		QTRY_VERIFY(dialog->property("visible").toBool());
+		dialog->setProperty("currentSection", 2);
+		auto* row = findItem(window->contentItem(), "settings-planetary-ephemeris");
+		QVERIFY(row);
+		QTRY_COMPARE(row->property("detail").toString(), QStringLiteral("DE%1").arg(source.version()));
+	}
+
 	void observatoryUpdateControls()
 	{
 		FitSettingsAggregator settings;
@@ -5829,8 +6697,15 @@ class TestWorkspace : public QObject {
 			QCOMPARE(session.solution()->earthMoidKm(),
 			         moids[orbital_core::hazard::Planet::Earth] * (Constants::AU_IN_METERS / 1000.0));
 			QVERIFY(QDir(session.solution()->directory()).exists());
-			QVERIFY(QFile::exists(session.solution()->directory() + "/orbit_cartesian_oef.txt"));
-			QVERIFY(QFile::exists(session.solution()->directory() + "/weighted_residuals_rwo.txt"));
+			const auto directory = QDir(session.solution()->directory());
+			if constexpr (orbital_core::activeOrbitFileFormat == orbital_core::OrbitFileFormat::Readable) {
+				QVERIFY(directory.exists("orbit_cartesian.txt"));
+				QVERIFY(directory.exists("residuals.txt"));
+				QVERIFY(directory.exists(QFileInfo(session.inputFile()).fileName()));
+			} else {
+				QVERIFY(directory.exists("orbit_cartesian_oef.txt"));
+				QVERIFY(directory.exists("weighted_residuals_rwo.txt"));
+			}
 			QVERIFY(QMetaObject::invokeMethod(calculation, "close"));
 			QTRY_VERIFY(dropArea->isEnabled());
 		} else {
@@ -6290,11 +7165,13 @@ class TestWorkspace : public QObject {
 		auto* motionOption = findItem(dialogContent, "ephemeris-column-skyMotion");
 		QVERIFY(motionOption);
 		QVERIFY(!motionOption->property("checked").toBool());
+		QPointer<QQuickItem> previousMotionOption(motionOption);
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
 		                  motionOption->mapToScene({motionOption->width() / 2, motionOption->height() / 2}).toPoint());
 		QVERIFY(ephemerides->table()->includesColumn(EphemerisTableModel::SkyMotion));
+		QVERIFY(previousMotionOption);
 		motionOption = findItem(dialogContent, "ephemeris-column-skyMotion");
-		QVERIFY(motionOption);
+		QCOMPARE(motionOption, previousMotionOption.data());
 		QVERIFY(motionOption->property("checked").toBool());
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
 		                  motionOption->mapToScene({motionOption->width() / 2, motionOption->height() / 2}).toPoint());

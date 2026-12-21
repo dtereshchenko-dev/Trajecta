@@ -16,6 +16,8 @@ namespace orbital_core::cometary {
 	// Coordinate operations return nullopt for nonfinite or unrepresentable geometry,
 	// q <= 0, e < 0, or 1 + e*cos(nu) <= 0.
 
+	// Keep stableNorm inputs packet-aligned: splitting the three components
+	// at a variable stack address changes the rounding of q and e.
 	// Requires nonradial, noncircular motion. Returns i in [0, pi] and
 	// node/peri/nu in [0, 2*pi). Uses node = 0 for equatorial orbits, including
 	// retrograde ones. Circularity (e <= 64*double epsilon) is rejected;

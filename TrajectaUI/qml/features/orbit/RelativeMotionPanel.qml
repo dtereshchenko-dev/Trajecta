@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import TrajectaUI
+import "../../shared/UI.js" as UI
 
 Rectangle {
     id: panel
@@ -49,7 +50,7 @@ Rectangle {
                 id: planet
                 objectName: "relative-planet"
                 Layout.fillWidth: true
-                model: ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
+                model: panel.model.relativePlanets
                 currentIndex: panel.model.relativePlanetIndex
                 onActivated: panel.model.relativePlanetIndex = currentIndex
                 enabled: !panel.model.relativeBusy
@@ -76,7 +77,7 @@ Rectangle {
                 id: frame
                 objectName: "relative-frame"
                 Layout.fillWidth: true
-                model: [qsTr("Sun–planet rotating"), qsTr("Planet-centered inertial")]
+                model: [planet.currentText === "Moon" ? qsTr("Earth–Moon rotating") : qsTr("Sun–planet rotating"), qsTr("Planet-centered inertial")]
                 currentIndex: panel.model.rotatingFrame ? 0 : 1
                 onActivated: panel.model.rotatingFrame = currentIndex === 0
             }
@@ -93,16 +94,15 @@ Rectangle {
             }
             CustomText { Layout.fillWidth: true; visible: panel.model.relativeError.length > 0; text: panel.model.relativeError; color: AppTheme.red; wrapMode: Text.Wrap; font.pixelSize: 11 }
             Rectangle { Layout.fillWidth: true; height: 1; color: AppTheme.line; Layout.topMargin: 8 }
-            CustomText { text: qsTr("At selected epoch"); font.weight: Font.DemiBold }
+            CustomText { visible: panel.model.relativeAvailable; text: qsTr("At selected epoch"); font.weight: Font.DemiBold }
             KeyValueList {
+                visible: panel.model.relativeAvailable
                 Layout.fillWidth: true
                 spacing: 10
                 rows: panel.model.relativeAvailable ? [
-					[qsTr("Center"), panel.model.relativeCenter],
-                    [qsTr("Distance"), panel.model.relativeDistanceKm.toFixed(0) + " km"],
-                    [qsTr("Hill radius"), (panel.model.relativeHillRadius * 149597870.7).toFixed(0) + " km"],
-                    [qsTr("Two-body energy"), panel.model.relativeEnergy.toFixed(4) + " km²/s²"]
-                ] : []
+                    [qsTr("Center"), panel.model.relativeCenter],
+                    [qsTr("Distance"), UI.groupedNumber(panel.model.relativeDistanceKm, 0) + " km"]
+                ].concat(UI.relativeDynamicsRows(panel.model.dynamics)) : []
             }
             CustomText { Layout.fillWidth: true; visible: panel.model.relativeAvailable; text: qsTr("Values use the nearest trajectory sample."); secondary: true; wrapMode: Text.Wrap; font.pixelSize: 10 }
             Rectangle { Layout.fillWidth: true; visible: panel.model.relativeAvailable; height: 1; color: AppTheme.line; Layout.topMargin: 8 }

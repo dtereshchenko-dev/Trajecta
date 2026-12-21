@@ -176,7 +176,8 @@ class ORBITAL_CORE_API NBodyPropagator {
 
 	std::vector<PropagationResult> propagateAllWithStmMjd(const Vec3D& R0, const Vec3D& V0, double epochMjd,
 	                                                      const std::vector<double>& targetMjds, const NonGravModel& ng,
-	                                                      IntegrationReport* report = nullptr) const;
+	                                                      IntegrationReport* report = nullptr,
+	                                                      std::stop_token cancel = {}) const;
 
 	std::vector<PropagationResultFull> propagateAllWithStmAndSensMjd(const Vec3D& R0, const Vec3D& V0, double epochMjd,
 	                                                                 const std::vector<double>& targetMjds,
@@ -228,7 +229,7 @@ class ORBITAL_CORE_API NBodyPropagator {
 	[[nodiscard]] double fixedAccuracyParameter() const noexcept;
 
    private:
-	[[nodiscard]] IntegrationOptions integrationOptions() const;
+	[[nodiscard]] IntegrationOptions integrationOptions(std::stop_token cancel = {}) const;
 	void integrateDenseSegment(DenseTrajectory& trajectory, const IntegratedStateFull& initial, double epochMjd,
 	                           double targetMjd, const NonGravModel& ng, bool variational, bool sensitivities,
 	                           std::stop_token cancel) const;

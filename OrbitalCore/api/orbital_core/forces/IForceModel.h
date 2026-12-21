@@ -34,8 +34,7 @@ namespace orbital_core::forces {
 		double plutoGm = 0.0;
 		EphemerisForceTerms ephemerisTerms;
 
-		// Filled by PlanetaryPerturbations and reused by EIH/EarthJ2 so a
-		// force evaluation performs only one batched DE440 lookup.
+		// PlanetaryPerturbations shares a single batched DE lookup with EIH and the zonal forces.
 		Vec3D planetPositions[8]{};
 		Vec3D planetVelocities[8]{};
 		Vec3D moonPosition{};

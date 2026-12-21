@@ -1,11 +1,10 @@
 #include "Sb441Download.h"
+#include "orbital_core/RuntimeData.h"
 
 #include <QDir>
-#include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSaveFile>
-#include <QStandardPaths>
 #include <algorithm>
 #include <utility>
 
@@ -13,22 +12,11 @@ namespace {
 	constexpr qint64 kSb441Bytes = 645727232;
 	const auto kSb441Sha256 = QByteArray::fromHex("919d612ce3c72a78fc7158f9120156542d0f21e6b8b052e4c1339c759747fd90");
 	const QUrl kSb441Url(QStringLiteral("https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp"));
-
-	QString installedDirectory()
-	{
-		const auto root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-		return root.isEmpty() ? QString() : QDir(root).filePath("ephemerides");
-	}
 }  // namespace
 
-QString Sb441Download::installedPath()
-{
-	const auto directory = installedDirectory();
-	return directory.isEmpty() ? QString() : QDir(directory).filePath("sb441-n16.bsp");
-}
-
 Sb441Download::Sb441Download(QObject* parent)
-    : Sb441Download(kSb441Url, installedDirectory(), kSb441Bytes, kSb441Sha256, parent)
+    : Sb441Download(kSb441Url, QString::fromStdWString(orbital_core::ephemerisDataDirectory().wstring()), kSb441Bytes,
+                    kSb441Sha256, parent)
 {
 }
 
@@ -70,7 +58,7 @@ void Sb441Download::start()
 		emit changed();
 		return;
 	}
-	m_file = std::make_unique<QSaveFile>(QDir(m_directory).filePath("sb441-n16.bsp"));
+	m_file = std::make_unique<QSaveFile>(QDir(m_directory).filePath(QString::fromLatin1(orbital_core::sb441File)));
 	m_file->setDirectWriteFallback(false);
 	if (!m_file->open(QIODevice::WriteOnly)) {
 		m_message = tr("Cannot create the temporary download: %1").arg(m_file->errorString());

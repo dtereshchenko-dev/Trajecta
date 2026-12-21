@@ -22,7 +22,19 @@ Item {
                 spacing: 16
                 CustomButton { text: qsTr("Heliocentric"); checkable: true; checked: !page.solution.scene.relativeMode; onClicked: page.solution.scene.relativeMode = false }
                 CustomButton { objectName: "orbit-relative-mode"; text: qsTr("Relative motion"); checkable: true; checked: page.solution.scene.relativeMode; onClicked: page.solution.scene.relativeMode = true }
-                CustomText { text: page.solution.scene.relativeMode ? (page.solution.scene.relative.rotatingFrame ? qsTr("Sun–planet rotating") : qsTr("Planet-centered inertial")) : page.solution.scene.canAnimate ? qsTr("Osculating two-body · ECLM J2000") : qsTr("Static osculating geometry"); secondary: true; font.pixelSize: 11; Layout.fillWidth: true }
+                CustomText {
+                    text: {
+                        const scene = page.solution.scene
+                        if (!scene.relativeMode)
+                            return scene.canAnimate ? qsTr("Osculating two-body · ECLM J2000") : qsTr("Static osculating geometry")
+                        if (!scene.relative.relativeAvailable) return ""
+                        if (!scene.relative.rotatingFrame) return qsTr("Planet-centered inertial")
+                        return scene.relative.lunarFrame ? qsTr("Earth–Moon rotating") : qsTr("Sun–planet rotating")
+                    }
+                    secondary: true
+                    font.pixelSize: 11
+                    Layout.fillWidth: true
+                }
                 CustomButton { objectName: "orbit-layers"; visible: !page.solution.scene.relativeMode; iconName: "sliders-horizontal"; accessibleLabel: qsTr("Orbit display"); onClicked: layers.open() }
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: AppTheme.line }

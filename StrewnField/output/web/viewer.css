@@ -66,7 +66,10 @@
   width: 100%;
   border: 1px solid #485654;
   background: #101415;
+  cursor: grab;
+  touch-action: none;
 }
+#map-profile.dragging { cursor: grabbing; }
 #profile-details[hidden] {
   display: none;
 }

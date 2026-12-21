@@ -32,8 +32,8 @@ class TestCometOrbits : public QObject {
 				QVERIFY(point[axis] >= minimum[axis]);
 				QVERIFY(point[axis] <= maximum[axis]);
 			}
-			const double radius = std::hypot(static_cast<double>(point[0]), static_cast<double>(point[1]),
-			                                 static_cast<double>(point[2]));
+			const double radius =
+			    std::hypot(static_cast<double>(point[0]), static_cast<double>(point[1]), static_cast<double>(point[2]));
 			QVERIFY(radius <= geometry.maximumRadius() * (1.0 + 1e-6));
 		}
 	}
@@ -89,8 +89,8 @@ class TestCometOrbits : public QObject {
 		geometry.setSegments(512);
 		geometry.setPerigeeAu(2.2666);
 		geometry.setEccentricity(0.993748556);
-		const double aphelion = geometry.perigeeAu() * (1.0 + geometry.eccentricity()) /
-		                        (1.0 - geometry.eccentricity());
+		const double aphelion =
+		    geometry.perigeeAu() * (1.0 + geometry.eccentricity()) / (1.0 - geometry.eccentricity());
 		QVERIFY(std::abs(geometry.maximumRadius() - aphelion) < 1e-8 * aphelion);
 		verifyFiniteGeometry(geometry);
 	}

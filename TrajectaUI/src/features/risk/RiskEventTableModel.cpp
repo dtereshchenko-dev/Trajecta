@@ -56,7 +56,4 @@ QVariant RiskEventTableModel::headerData(int section, Qt::Orientation orientatio
 	return labels[section];
 }
 
-QHash<int, QByteArray> RiskEventTableModel::roleNames() const
-{
-	return {{Qt::DisplayRole, "display"}};
-}
+QHash<int, QByteArray> RiskEventTableModel::roleNames() const { return {{Qt::DisplayRole, "display"}}; }

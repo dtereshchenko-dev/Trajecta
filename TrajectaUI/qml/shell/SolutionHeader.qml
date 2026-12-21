@@ -15,7 +15,7 @@ Item {
         spacing: 13
         CustomText { text: header.solution.available ? header.solution.objectTitle : qsTr("Solution"); font.pixelSize: UI.headingSize; font.weight: Font.DemiBold; Layout.maximumWidth: header.width * 0.55 }
         Repeater {
-            model: header.solution.available ? header.solution.orbit.orbitalClasses : []
+            model: header.solution.available ? header.solution.orbitLabels : []
             Rectangle {
                 required property string modelData
                 objectName: "solution-orbital-class"

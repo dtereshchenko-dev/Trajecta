@@ -1,4 +1,5 @@
 #include "MovViewModel.h"
+#include "orbital_core/ObservationSet.h"
 #include <orbital_core/hazard/ManifoldOfVariations.h>
 #include <orbital_core/TimeScale.h>
 #include <QCoreApplication>
@@ -145,7 +146,7 @@ void MovViewModel::selectFile(const QUrl& url)
 		auto observations = std::make_shared<oc::ObservationSet>();
 		QString error;
 		try {
-			*observations = oc::loadObservations(std::filesystem::path(path.toStdWString()));
+			*observations = orbital_core::loadObservations(path.toStdWString());
 		} catch (const std::exception& e) {
 			error = QString::fromUtf8(e.what());
 		}
@@ -208,6 +209,7 @@ void MovViewModel::run(const QVariantMap& options)
 			rawSettings = m_settings();
 			settings = OrbitWorker::makeFitConfig(rawSettings);
 			settings.nbody.targetNaifId = source->targetNaifId;
+			settings.gaiaPhotocenterRadiusKm = source->gaiaPhotocenterRadiusKm;
 		} else {
 			const auto& accepted = *m_solution.snapshot();
 			settings = accepted.effectiveConfig;
@@ -293,6 +295,10 @@ void MovViewModel::run(const QVariantMap& options)
 				    n.status == hz::MovNodeStatus::FitFailed || n.status == hz::MovNodeStatus::PropagationFailed;
 			}
 			QStringList warnings;
+			if (r.bodyFixedFrame == "MOON_PA_DE441")
+				warnings.append(
+				    tr("Lunar coordinates use DE441 principal axes, not mean-Earth map coordinates; surface imagery is "
+				       "disabled."));
 			for (const auto& w : r.warnings)
 				warnings.append(QString::fromStdString(w));
 			summary = {

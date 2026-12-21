@@ -51,6 +51,9 @@ class ORBITAL_CORE_API DE440Source : public IEphemerisSource {
 	[[nodiscard]] bool isAvailable() const override;
 	[[nodiscard]] std::string name() const override;
 	[[nodiscard]] std::string sourcePath() const;
+	[[nodiscard]] int version() const noexcept;
+	[[nodiscard]] double startJd() const noexcept;
+	[[nodiscard]] double endJd() const noexcept;
 
 	// Heliocentric ecliptic position (AU) of a planet at jd.  Returns
 	// zero for the Sun (heliocentric Sun is trivially at origin) and for

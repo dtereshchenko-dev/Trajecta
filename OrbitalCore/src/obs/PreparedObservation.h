@@ -84,7 +84,7 @@ namespace orbital_core::obs {
 		// [-1, 1].  Zero leaves the error ellipse axis-aligned.
 		double sigmaCorr{0.0};
 		double mag{0.0};
-		char magBand{' '};
+		std::string magBand;
 		std::optional<bool> nuclearMagnitude;
 		double magSigma{0.0};
 		char note1{' '};

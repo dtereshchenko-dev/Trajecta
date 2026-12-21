@@ -28,6 +28,10 @@ namespace orbital_core {
 		// Manual exclusions do not seed IOD/arc extension. All manual choices
 		// lock the final fit selection, while automatic selection starts fresh.
 		std::span<const ObservationOverride> observationOverrides{};
+		// Optional heliocentric ECLM J2000 starting state, at its TDB epoch.
+		// When present, IOD and arc extension are skipped; all selected observations
+		// enter the final fit under the configured force model.
+		Orbit_p initialOrbit{};
 	};
 
 	struct InitialOrbitInfo {
@@ -35,6 +39,7 @@ namespace orbital_core {
 		std::string method;
 		double distanceAu{};
 		double speedAuPerDay{};
+		bool supplied{};
 	};
 
 	struct ArcExtensionInfo {

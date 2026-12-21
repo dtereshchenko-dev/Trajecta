@@ -32,8 +32,8 @@ The last field can contain spaces. A missing verified JPL/MPC identifier is `-`.
 `ObservatoryCatalog` builds lookup indices from these columns; there is no C++
 correspondence table or separate alias record. Duplicate identifiers, conflicting
 keys, unsupported versions, malformed coordinates and unknown stations are errors.
-RWO v3 JPL identifiers use this shared lookup. This is our versioned format,
-not a change to the legacy external catalogue format.
+JPL identifiers use this shared lookup. The version applies to the Trajecta
+catalogue, not the external catalogue format.
 
 The canonical keys retain the legacy RADCODE convention, not a universal
 MPC namespace: EISCAT is legacy radar key `273`, current MPC `259`, JPL `-73`.
@@ -89,15 +89,12 @@ cross-covariance is retained. `FitResult::cost` remains optical unweighted RMS
 in arcseconds; it must not be interpreted as a combined radar/optical RMS.
 Radar residuals expose observed, computed, O-C, sigma and chi-square separately.
 
-RWO v2 output includes optical records and radar range/range-rate records, with
-separate column headers. RWO v2 and ESA v3 are accepted on import. Observer
-positions use standard S/S and S/s pairs; versioned comment metadata preserves
-original optical techniques and precision, radar frequency and native values.
-Other readers can ignore those comments. A native RWO without transmitter
-frequency uses a marked reference frequency for unit conversion, and the UI
-shows range rate rather than an invented physical Doppler frequency. Radar CSV
-output is removed. Imported fit selection is archived, not a manual override
-for a subsequent calculation.
+The [residual report](../wiki/src/content/docs/reference/formats.md#observations-and-residuals)
+`residuals.txt` has separate optical and radar tables. Each radar channel has
+its own row: `R` for range in km, `V` for range rate in km/day. The rows
+identify the transmitter and receiver, the return type, residual, uncertainty
+and selection flag. To refit, use the saved observation file, not the rounded
+residual table.
 
 Observational MC perturbs each present radar channel by its supplied sigma and
 the requested noise multiplier; the optical-only RNG draw order is unchanged.

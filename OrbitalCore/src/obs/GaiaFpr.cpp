@@ -1,5 +1,6 @@
 #include "orbital_core/obs/GaiaFpr.h"
 #include "HttpClient.h"
+#include "GaiaSnapshot.h"
 
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
@@ -57,21 +58,6 @@ namespace orbital_core::obs {
 			if (value.is_number_integer() || value.is_number_unsigned())
 				return value.dump();
 			throw std::runtime_error("Gaia FPR response has an invalid transit ID");
-		}
-
-		std::string readCache(const std::filesystem::path& file)
-		{
-			std::error_code error;
-			const auto size = std::filesystem::file_size(file, error);
-			if (error || size == 0 || size > kMaxBytes)
-				throw std::runtime_error("Gaia FPR cache is unavailable");
-			std::ifstream input(file, std::ios::binary);
-			if (!input)
-				throw std::runtime_error("Cannot open Gaia FPR cache");
-			std::string data(static_cast<std::size_t>(size), '\0');
-			if (!input.read(data.data(), static_cast<std::streamsize>(data.size())))
-				throw std::runtime_error("Cannot read Gaia FPR cache");
-			return data;
 		}
 
 		void writeCache(const std::filesystem::path& file, const std::string& data)
@@ -144,6 +130,22 @@ namespace orbital_core::obs {
 		}
 	}  // namespace
 
+	std::string readGaiaResponseFile(const std::filesystem::path& file)
+	{
+		std::error_code error;
+		const auto size = std::filesystem::file_size(file, error);
+		if (error || size == 0 || size > kMaxBytes)
+			throw std::runtime_error("Gaia FPR file is unavailable");
+		std::ifstream input(file, std::ios::binary);
+		if (!input)
+			throw std::runtime_error("Cannot open Gaia FPR file");
+		std::string data(static_cast<std::size_t>(size), '\0');
+		if (!input.read(data.data(), static_cast<std::streamsize>(data.size())) ||
+		    input.peek() != std::char_traits<char>::eof())
+			throw std::runtime_error("Cannot read Gaia FPR file");
+		return data;
+	}
+
 	std::vector<GaiaFprObservation> parseGaiaFprResponse(std::string_view text, int minorPlanetNumber)
 	{
 		if (minorPlanetNumber <= 0)
@@ -213,7 +215,9 @@ namespace orbital_core::obs {
 			if (!error.unavailable() || cache.empty() || cancel.stop_requested())
 				throw;
 			try {
-				return {parseGaiaFprResponse(readCache(cache), minorPlanetNumber), GaiaFprSource::Cache, error.what()};
+				data = readGaiaResponseFile(cache);
+				return {parseGaiaFprResponse(data, minorPlanetNumber), GaiaFprSource::Cache, error.what(),
+				        std::move(data)};
 			} catch (const std::exception&) {
 				throw std::runtime_error(std::string(error.what()) + "; no valid Gaia FPR cache available");
 			}
@@ -229,6 +233,6 @@ namespace orbital_core::obs {
 				notice = std::string("Gaia cache not saved: ") + error.what();
 			}
 		}
-		return {std::move(observations), GaiaFprSource::Archive, std::move(notice)};
+		return {std::move(observations), GaiaFprSource::Archive, std::move(notice), std::move(data)};
 	}
 }  // namespace orbital_core::obs

@@ -23,7 +23,6 @@ class Sb441Download : public QObject {
 	Sb441Download(QUrl source, QString directory, qint64 expectedSize, QByteArray expectedSha256,
 	              QObject* parent = nullptr);
 	~Sb441Download() override;
-	[[nodiscard]] static QString installedPath();
 
 	[[nodiscard]] bool running() const { return m_reply != nullptr; }
 

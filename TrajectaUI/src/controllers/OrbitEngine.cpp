@@ -17,7 +17,8 @@ OrbitEngine::OrbitEngine(FitSettingsAggregator& settings, QObject* parent)
 	connect(&m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
 	connect(m_worker, &OrbitWorker::optimizationFinished, this, [this] {
 		m_fitRunning = false;
-		emit solutionReady(m_worker->result(), QString::fromStdWString(m_worker->solutionDirectory().wstring()));
+		emit solutionReady(m_worker->result(), QString::fromStdWString(m_worker->solutionDirectory().wstring()),
+		                   m_worker->orbitView());
 	});
 	connect(m_worker, &OrbitWorker::errorOccurred, this, [this](const QString& message) {
 		m_fitRunning = false;
@@ -57,8 +58,8 @@ void OrbitEngine::prepareFile(const QString& path)
 	    m_worker,
 	    [this, path, cancel] {
 		    try {
-			    auto observations = std::make_shared<orbital_core::ObservationSet>(
-			        orbital_core::loadObservations(std::filesystem::path(path.toStdWString())));
+			    auto observations =
+			        std::make_shared<orbital_core::ObservationSet>(orbital_core::loadObservations(path.toStdWString()));
 			    if (cancel.stop_requested())
 				    throw std::runtime_error("Cancelled");
 			    QMetaObject::invokeMethod(
@@ -132,11 +133,12 @@ void OrbitEngine::downloadGaiaFpr(orbital_core::ObservationSet observations,
 				    if (cancel.stop_requested())
 					    throw;
 			    }
-			    const auto gaia =
+			    auto gaia =
 			        orbital_core::obs::downloadGaiaFpr(observations.targetNaifId - 2000000, cacheDirectory, cancel);
 			    if (cancel.stop_requested())
 				    throw std::runtime_error("Cancelled");
 			    auto merged = orbital_core::withGaiaFprObservations(observations, gaia.observations, radius);
+			    merged.gaiaFprResponse = std::make_shared<const std::string>(std::move(gaia.response));
 			    merged.gaiaRadiusSource = radiusSource;
 			    const bool cached = gaia.source == orbital_core::obs::GaiaFprSource::Cache;
 			    if (cached)
@@ -184,7 +186,7 @@ void OrbitEngine::submit(OrbitFitInput input)
 	m_settings.save();
 	m_fitRunning = true;
 	m_fitCancel = std::stop_source{};
-	OrbitFitJob job{currentSettings(), std::move(input)};
+	OrbitFitJob job{currentSettings(), std::move(input), m_initialOrbit, m_center};
 	QMetaObject::invokeMethod(
 	    m_worker,
 	    [worker = m_worker, job = std::move(job), cancel = m_fitCancel.get_token()] { worker->process(job, cancel); },

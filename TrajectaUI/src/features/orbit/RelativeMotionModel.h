@@ -25,11 +25,13 @@ class RelativeMotionModel : public QObject {
 	Q_PROPERTY(QVariantList relativeCaptures READ relativeCaptures NOTIFY relativeChanged)
 	Q_PROPERTY(QVariantList relativeCaptureMarkers READ relativeCaptureMarkers NOTIFY relativeChanged)
 	Q_PROPERTY(QVector3D relativeMoon READ relativeMoon NOTIFY positionChanged)
-	Q_PROPERTY(QVector3D relativeSunDirection READ relativeSunDirection NOTIFY positionChanged)
+	Q_PROPERTY(QVector3D relativePrimaryDirection READ relativePrimaryDirection NOTIFY positionChanged)
 	Q_PROPERTY(double relativeHillRadius READ relativeHillRadius NOTIFY positionChanged)
 	Q_PROPERTY(double relativePlanetRadius READ relativePlanetRadius NOTIFY relativeChanged)
 	Q_PROPERTY(double relativeDistanceKm READ relativeDistanceKm NOTIFY positionChanged)
-	Q_PROPERTY(double relativeEnergy READ relativeEnergy NOTIFY positionChanged)
+	Q_PROPERTY(QVariantMap dynamics READ dynamics NOTIFY positionChanged)
+	Q_PROPERTY(QStringList relativePlanets READ relativePlanets CONSTANT)
+	Q_PROPERTY(bool lunarFrame READ lunarFrame NOTIFY relativeChanged)
 	Q_PROPERTY(QString relativeError READ relativeError NOTIFY statusChanged)
 	Q_PROPERTY(QString relativeCenter READ relativeCenter NOTIFY relativeChanged)
 	Q_PROPERTY(QString relativeStartDate READ relativeStartDate WRITE setRelativeStartDate NOTIFY settingsChanged)
@@ -44,6 +46,8 @@ class RelativeMotionModel : public QObject {
 	~RelativeMotionModel() override;
 	void reset();
 	void setSolution(const orbital_core::FitPipelineResult& result);
+	void suggestCenter(EphemerisPlanet body);
+	void openCenter(EphemerisPlanet body);
 	void setPosition(double position);
 
 	QVector3D objectPosition() const { return m_objectPosition; }
@@ -80,17 +84,20 @@ class RelativeMotionModel : public QObject {
 
 	QVector3D relativeMoon() const { return m_relativeMoon; }
 
-	QVector3D relativeSunDirection() const;
+	QVector3D relativePrimaryDirection() const;
 	double relativeHillRadius() const;
 
 	double relativePlanetRadius() const { return m_relativePlanetRadius; }
 
 	double relativeDistanceKm() const;
-	double relativeEnergy() const;
+	QVariantMap dynamics() const;
+	QStringList relativePlanets() const;
+
+	bool lunarFrame() const { return m_resultPlanet == EphemerisPlanet::Moon; }
 
 	QString relativeError() const { return m_relativeError; }
 
-	QString relativeCenter() const { return m_relativeCenter; }
+	QString relativeCenter() const;
 
 	QString relativeStartDate() const { return m_relativeStartDate; }
 
@@ -126,6 +133,7 @@ class RelativeMotionModel : public QObject {
 	void resultReady(bool accepted);
 
    private:
+	void clearTrajectory();
 	void updateRelativePosition();
 	void rebuildRelativePath();
 	const orbital_core::RelativeMotionSample* currentRelativeSample() const;
@@ -140,7 +148,8 @@ class RelativeMotionModel : public QObject {
 	quint64 m_relativeGeneration{};
 	double m_position{}, m_relativeRadius{0.01}, m_relativePlanetRadius{}, m_relativeStepDays{0.1};
 	int m_relativePlanetIndex{2};
-	bool m_relativeBusy{}, m_rotatingFrame{true};
-	QString m_relativeError, m_relativeCenter, m_relativeStartDate, m_relativeEndDate;
+	bool m_relativeBusy{}, m_rotatingFrame{true}, m_planetEdited{};
+	std::optional<EphemerisPlanet> m_resultPlanet;
+	QString m_relativeError, m_relativeStartDate, m_relativeEndDate;
 	QString m_relativeTimeScale{"UTC"}, m_relativeResultTimeScale{"UTC"};
 };

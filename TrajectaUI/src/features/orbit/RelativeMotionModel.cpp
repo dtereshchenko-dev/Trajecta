@@ -2,6 +2,7 @@
 #include "RelativePathSegments.h"
 #include <orbital_core/hazard/PlanetData.h>
 #include <orbital_core/FitPipeline.h>
+#include <orbital_core/OrbitCenter.h>
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,14 @@ void RelativeMotionModel::reset()
 	++m_relativeGeneration;
 	m_relativeBusy = false;
 	m_relativeSolution.reset();
+	m_planetEdited = false;
+	clearTrajectory();
+}
+
+void RelativeMotionModel::clearTrajectory()
+{
+	m_resultPlanet.reset();
+	m_relativePlanetRadius = 0;
 	m_relativeSamples.clear();
 	m_captureIntervals.clear();
 	m_relativePath.clear();
@@ -41,6 +50,42 @@ void RelativeMotionModel::reset()
 	m_relativeMoon = {};
 	emit relativeChanged();
 	emit statusChanged();
+	emit positionChanged();
+}
+
+QStringList RelativeMotionModel::relativePlanets() const
+{
+	QStringList names;
+	for (int i = static_cast<int>(EphemerisPlanet::Mercury); i <= static_cast<int>(EphemerisPlanet::Pluto); ++i)
+		names.append(QString::fromLatin1(orbital_core::orbitCenterName(static_cast<EphemerisPlanet>(i)).data()));
+	return names;
+}
+
+QString RelativeMotionModel::relativeCenter() const
+{
+	return m_resultPlanet ? QString::fromLatin1(orbital_core::orbitCenterName(*m_resultPlanet).data()) : QString{};
+}
+
+void RelativeMotionModel::suggestCenter(EphemerisPlanet body)
+{
+	if (m_planetEdited || relativeBusy() || relativeAvailable())
+		return;
+	openCenter(body == EphemerisPlanet::Sun ? EphemerisPlanet::Earth : body);
+}
+
+void RelativeMotionModel::openCenter(EphemerisPlanet body)
+{
+	if (relativeBusy() || body == EphemerisPlanet::Sun)
+		return;
+	if (m_resultPlanet && *m_resultPlanet != body)
+		clearTrajectory();
+	else if (!m_relativeError.isEmpty()) {
+		m_relativeError.clear();
+		emit statusChanged();
+	}
+	m_planetEdited = false;
+	m_relativePlanetIndex = static_cast<int>(body) - static_cast<int>(EphemerisPlanet::Mercury);
+	emit settingsChanged();
 }
 
 void RelativeMotionModel::setPosition(double position)
@@ -71,12 +116,22 @@ void RelativeMotionModel::setSolution(const orbital_core::FitPipelineResult& res
 	if (result.fit.fitEpochOrbit)
 		solution.covariance = result.fit.uncertainty.fitParameterCovariance;
 	m_relativeSolution = solution;
-	const double utc = orbital_core::time::fromMjdTdb(solution.epochMjdTdb, orbital_core::time::Scale::UTC);
-	if (std::isfinite(utc)) {
-		const QDate date = QDate::fromJulianDay(static_cast<qint64>(std::floor(utc)) + 2400001);
-		m_relativeStartDate = date.addDays(-180).toString(Qt::ISODate);
-		m_relativeEndDate = date.addDays(365).toString(Qt::ISODate);
+	// Keep propagation and covariance at the fit epoch, but open the interval around the displayed elements.
+	const double epoch = result.fit.orbit ? result.fit.orbit->epochMjd() : solution.epochMjdTdb;
+	if (!std::isfinite(epoch))
+		return;
+	double day = std::floor(epoch);
+	if (m_relativeTimeScale == "UTC") {
+		const auto utc = orbital_core::time::Scale::UTC;
+		const double utcDay = std::floor(orbital_core::time::fromMjdTdb(epoch, utc));
+		if (std::isfinite(utcDay) && std::isfinite(orbital_core::time::toMjdTdb(utcDay - 180, utc)))
+			day = utcDay;
+		else
+			m_relativeTimeScale = "TDB";
 	}
+	const QDate date = QDate::fromJulianDay(static_cast<qint64>(day) + 2400001);
+	m_relativeStartDate = date.addDays(-180).toString(Qt::ISODate);
+	m_relativeEndDate = date.addDays(365).toString(Qt::ISODate);
 	emit settingsChanged();
 }
 
@@ -127,6 +182,7 @@ void RelativeMotionModel::setRelativePlanetIndex(int value)
 {
 	if (m_relativePlanetIndex == value)
 		return;
+	m_planetEdited = true;
 	m_relativePlanetIndex = value;
 	emit settingsChanged();
 }
@@ -241,17 +297,16 @@ double RelativeMotionModel::relativeDistanceKm() const
 	return s ? s->distanceAu * Constants::AU_IN_METERS / 1000 : 0;
 }
 
-double RelativeMotionModel::relativeEnergy() const
+QVariantMap RelativeMotionModel::dynamics() const
 {
 	const auto* s = currentRelativeSample();
-	return s ? s->specificEnergyAu2PerDay2 * std::pow(Constants::AU_IN_METERS / 1000 / Constants::SECONDS_PER_DAY, 2)
-	         : 0;
+	return s ? FormatUtils::relativeDynamics(*s) : QVariantMap{};
 }
 
-QVector3D RelativeMotionModel::relativeSunDirection() const
+QVector3D RelativeMotionModel::relativePrimaryDirection() const
 {
 	const auto* s = currentRelativeSample();
-	return s ? FormatUtils::eclToQt3D(m_rotatingFrame ? Vec3D(-1, 0, 0) : s->sunDirection) : QVector3D();
+	return s ? FormatUtils::eclToQt3D(m_rotatingFrame ? Vec3D(-1, 0, 0) : s->primaryDirection) : QVector3D();
 }
 
 void RelativeMotionModel::calculateRelative(const QString& startUtc, const QString& endUtc, int planetIndex,
@@ -262,7 +317,7 @@ void RelativeMotionModel::calculateRelative(const QString& startUtc, const QStri
 	const QDate start = QDate::fromString(startUtc.trimmed(), Qt::ISODate);
 	const QDate end = QDate::fromString(endUtc.trimmed(), Qt::ISODate);
 	if (!m_relativeSolution || !start.isValid() || !end.isValid() || end <= start || planetIndex < 0 ||
-	    planetIndex > 7 || !std::isfinite(stepDays) || stepDays <= 0) {
+	    planetIndex >= static_cast<int>(EphemerisPlanet::Pluto) || !std::isfinite(stepDays) || stepDays <= 0) {
 		m_relativeError = tr("Choose a valid interval, planet and step.");
 		emit statusChanged();
 		return;
@@ -291,8 +346,8 @@ void RelativeMotionModel::calculateRelative(const QString& startUtc, const QStri
 		return;
 	}
 	if (estimated > static_cast<double>(maxPoints)) {
-		m_relativeError = tr("The trajectory exceeds the %1-point limit. Increase the step or shorten the interval.")
-		                      .arg(maxPoints);
+		m_relativeError =
+		    tr("The trajectory exceeds the %1-point limit. Increase the step or shorten the interval.").arg(maxPoints);
 		emit statusChanged();
 		return;
 	}
@@ -301,9 +356,7 @@ void RelativeMotionModel::calculateRelative(const QString& startUtc, const QStri
 	m_relativeBusy = true;
 	m_relativeError.clear();
 	emit statusChanged();
-	const QString center =
-	    QStringList{"Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"}.at(planetIndex);
-	m_relativeWorker = std::jthread([this, generation, center, planetIndex, first, last, stepDays, estimated, scale,
+	m_relativeWorker = std::jthread([this, generation, planetIndex, first, last, stepDays, estimated, scale,
 	                                 selectedTimeScale, request = std::move(request)](std::stop_token stop) mutable {
 		try {
 			request.epochsMjdTdb.reserve(static_cast<std::size_t>(estimated));
@@ -333,8 +386,8 @@ void RelativeMotionModel::calculateRelative(const QString& startUtc, const QStri
 			}
 			QMetaObject::invokeMethod(
 			    this,
-			    [this, generation, center, planetIndex, samples, captures, hillPassages, uncertainties, scale,
-			     selectedTimeScale] {
+			    [this, generation, center = request.planet, planetIndex, samples, captures, hillPassages, uncertainties,
+			     scale, selectedTimeScale] {
 				    if (generation != m_relativeGeneration)
 					    return;
 				    m_relativeBusy = false;
@@ -344,10 +397,13 @@ void RelativeMotionModel::calculateRelative(const QString& startUtc, const QStri
 				    } else {
 					    m_relativeSamples = std::move(*samples);
 					    m_relativeResultTimeScale = selectedTimeScale;
-					    m_relativeCenter = center;
-					    m_relativePlanetRadius = orbital_core::hazard::planetRadiusKm(
-					                                 static_cast<orbital_core::hazard::Planet>(planetIndex)) /
-					                             (Constants::AU_IN_METERS / 1000.0);
+					    m_resultPlanet = center;
+					    // Visual radius only. Pluto: https://ssd.jpl.nasa.gov/planets/phys_par.html
+					    const double radiusKm = center == EphemerisPlanet::Pluto
+					                                ? 1188.3
+					                                : orbital_core::hazard::planetRadiusKm(
+					                                      static_cast<orbital_core::hazard::Planet>(planetIndex));
+					    m_relativePlanetRadius = radiusKm / (Constants::AU_IN_METERS / 1000.0);
 					    m_captureIntervals = std::move(*captures);
 					    m_relativeCaptures.clear();
 					    for (std::size_t i = 0; i < m_captureIntervals.size(); ++i) {

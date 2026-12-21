@@ -1,5 +1,5 @@
 #include "CovarianceTableModel.h"
-#include <orbital_core/Constants.h>
+#include <utility>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -15,10 +15,11 @@ int CovarianceTableModel::columnCount(const QModelIndex& parent) const { return 
 
 double CovarianceTableModel::rho(int row, int column) const
 {
-	const double a = m_matrix(row, row), b = m_matrix(column, column);
+	const auto& view = projection();
+	const double a = view.sigmas(row), b = view.sigmas(column);
 	if (!(a > 0 && b > 0))
 		return missing;
-	const double value = m_matrix(row, column) / std::sqrt(a) / std::sqrt(b);
+	const double value = view.covariance(row, column) / a / b;
 	return std::isfinite(value) && std::abs(value) <= 1.0 + 1e-12 ? std::clamp(value, -1.0, 1.0) : missing;
 }
 
@@ -29,8 +30,8 @@ QVariant CovarianceTableModel::data(const QModelIndex& index, int role) const
 		return {};
 	if (role != Qt::DisplayRole && role != Qt::UserRole && role != rhoRole)
 		return {};
-	const double value =
-	    m_correlation || role == rhoRole ? rho(index.row(), index.column()) : m_matrix(index.row(), index.column());
+	const double value = m_correlation || role == rhoRole ? rho(index.row(), index.column())
+	                                                      : projection().covariance(index.row(), index.column());
 	if (!std::isfinite(value))
 		return {};
 	return role == Qt::DisplayRole ? QVariant(QString::number(value, m_correlation ? 'f' : 'e', m_correlation ? 3 : 1))
@@ -47,18 +48,18 @@ QHash<int, QByteArray> CovarianceTableModel::roleNames() const
 	return {{Qt::DisplayRole, "display"}, {Qt::UserRole, "numeric"}, {rhoRole, "rho"}};
 }
 
-const CovarianceTableModel::Diagnostics* CovarianceTableModel::diagnostics() const
+const orbital_core::OrbitProjection& CovarianceTableModel::projection() const
 {
-	const auto& view = m_equinoctial ? m_equ : m_car;
-	return view ? &*view : nullptr;
+	return m_equinoctial ? m_projections->equinoctial : m_projections->cartesian;
 }
 
-void CovarianceTableModel::setResult(const orbital_core::FitResult& result)
+void CovarianceTableModel::setResult(const orbital_core::FitResult& result,
+                                     std::shared_ptr<const orbital_core::OrbitProjections> projections)
 {
-	using namespace orbital_core::uncertainty;
-	m_car = describeCovariance(result, CovarianceBasis::Cartesian);
-	m_equ = describeCovariance(result, CovarianceBasis::Equinoctial);
-	m_equinoctial = m_equ.has_value();
+	beginResetModel();
+	m_projections = std::move(projections);
+	m_objectiveScale = result.uncertainty.covarianceObjectiveScale;
+	m_equinoctial = equinoctialAvailable();
 	m_nonGravLabels.clear();
 	m_nonGravUnits.clear();
 	const QStringList labels{"A1", "A2", "A3", "DT"};
@@ -73,17 +74,12 @@ void CovarianceTableModel::setResult(const orbital_core::FitResult& result)
 
 void CovarianceTableModel::rebuild()
 {
-	beginResetModel();
-	m_matrix.resize(0, 0);
 	m_labels.clear();
 	m_units.clear();
-	if (const auto* view = diagnostics()) {
-		m_matrix = view->covariance;
+	if (dimension()) {
 		if (m_equinoctial) {
 			m_labels = {"a", "h", "k", "p", "q", QStringLiteral("\u03bb")};
 			m_units = {"AU", "", "", "", "", "deg"};
-			m_matrix.row(5) *= Constants::RAD_TO_DEG;
-			m_matrix.col(5) *= Constants::RAD_TO_DEG;
 		} else {
 			m_labels = {"X", "Y", "Z", "Vx", "Vy", "Vz"};
 			m_units = {"AU", "AU", "AU", "AU/day", "AU/day", "AU/day"};
@@ -110,23 +106,19 @@ void CovarianceTableModel::setCorrelation(bool value)
 
 void CovarianceTableModel::setEquinoctial(bool value)
 {
-	if (value == m_equinoctial || (value && !m_equ))
+	if (value == m_equinoctial || (value && !equinoctialAvailable()))
 		return;
+	beginResetModel();
 	m_equinoctial = value;
 	rebuild();
 }
 
 QString CovarianceTableModel::epoch() const
 {
-	const auto* view = diagnostics();
-	return view ? QString::number(view->epochMjdTdb, 'f', 9) + QStringLiteral(" MJD TDB") : QString();
+	return dimension() ? QString::number(projection().epochMjdTdb, 'f', 9) + QStringLiteral(" MJD TDB") : QString();
 }
 
-double CovarianceTableModel::objectiveScale() const
-{
-	const auto* view = diagnostics();
-	return view ? view->objectiveScale : missing;
-}
+double CovarianceTableModel::objectiveScale() const { return dimension() ? m_objectiveScale : missing; }
 
 void CovarianceTableModel::selectCell(int row, int column)
 {
@@ -143,18 +135,20 @@ QVariantMap CovarianceTableModel::selection() const
 	if (m_selectedRow < 0 || m_selectedColumn < 0)
 		return {};
 	const int r = m_selectedRow, c = m_selectedColumn;
-	const auto sigma = [&](int i) { return m_matrix(i, i) >= 0 ? std::sqrt(m_matrix(i, i)) : missing; };
+	const auto& sigma = projection().sigmas;
 	return {{"rowLabel", m_labels[r]},  {"columnLabel", m_labels[c]}, {"rowUnit", m_units[r]},
-	        {"columnUnit", m_units[c]}, {"correlation", rho(r, c)},   {"covariance", m_matrix(r, c)},
+	        {"columnUnit", m_units[c]}, {"correlation", rho(r, c)},   {"covariance", projection().covariance(r, c)},
 	        {"rowSigma", sigma(r)},     {"columnSigma", sigma(c)}};
 }
 
 double CovarianceTableModel::weakSigma() const
 {
-	const auto* view = diagnostics();
-	if (!view || !view->spectrum || view->spectrum->signedSigmas.size() == 0)
+	if (!dimension())
 		return missing;
-	const auto& sigmas = view->spectrum->signedSigmas;
+	const auto& modes = spectrum();
+	if (!modes || modes->signedSigmas.size() == 0)
+		return missing;
+	const auto& sigmas = modes->signedSigmas;
 	const double last = sigmas(sigmas.size() - 1);
 	if (!(last > 0) || sigmas(0) < -last * 1e-6)
 		return missing;
@@ -166,7 +160,7 @@ QVariantList CovarianceTableModel::weakDirection() const
 	if (!std::isfinite(weakSigma()))
 		return {};
 	QVariantList rows;
-	const auto& axis = diagnostics()->spectrum->weakDirection;
+	const auto& axis = spectrum()->weakDirection;
 	for (int i = 0; i < dimension(); ++i)
 		rows.append(QVariant::fromValue(QVariantList{m_labels[i], axis(i)}));
 	return rows;

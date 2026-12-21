@@ -38,9 +38,10 @@ namespace orbital_core::optimizers {
 
 				m_values = static_cast<int>(m_residuals.size());
 
-				const Eigen::Map<const Eigen::VectorXd> r(m_residuals.data(), m_values);
-				m_rejectionNorm = 2.0 * std::max(1.0, r.stableNorm());
-				ready = m_values >= inputs() && r.allFinite() && std::isfinite(m_rejectionNorm);
+				const Eigen::VectorXd initialResiduals =
+				    Eigen::Map<const Eigen::VectorXd>(m_residuals.data(), m_values);
+				m_rejectionNorm = 2.0 * std::max(1.0, initialResiduals.stableNorm());
+				ready = m_values >= inputs() && initialResiduals.allFinite() && std::isfinite(m_rejectionNorm);
 			}
 
 			int values() const { return m_values; }

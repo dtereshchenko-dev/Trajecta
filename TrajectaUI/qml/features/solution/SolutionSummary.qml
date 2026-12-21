@@ -22,6 +22,20 @@ ColumnLayout {
         MetricValue { label: qsTr("Observations"); value: String(summary.solution.included); suffix: "/ " + summary.solution.total; context: qsTr("%1 stations").arg(summary.solution.stationCount); valueSize: summary.viewportWidth <= 1200 ? 18 : 21 }
         MetricValue { label: qsTr("Observation arc"); value: UI.number(summary.solution.arcDays, 2); suffix: qsTr("days"); context: summary.solution.arcRange; valueSize: summary.viewportWidth <= 1200 ? 18 : 21 }
     }
+    RowLayout {
+        objectName: "solution-initial-state"
+        visible: summary.solution.initialStateSource.length > 0
+        Layout.fillWidth: true
+        Layout.bottomMargin: visible ? 20 : 0
+        spacing: 6
+        CustomText { text: qsTr("Initial state:"); secondary: true; font.pixelSize: 11 }
+        CustomText {
+            objectName: "solution-initial-state-source"
+            text: summary.solution.initialStateSource === "file" ? qsTr("File") : qsTr("Automatic")
+            font.pixelSize: 11
+        }
+        Item { Layout.fillWidth: true }
+    }
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: AppTheme.line; Layout.bottomMargin: 24 }
     RowLayout {
         id: columns

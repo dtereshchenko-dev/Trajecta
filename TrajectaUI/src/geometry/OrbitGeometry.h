@@ -100,6 +100,7 @@ class OrbitGeometry : public QQuick3DGeometry {
 	}
 
 	QVector3D perihelionPos() const { return m_perihelionPos; }
+
 	double maximumRadius() const { return m_maximumRadius; }
 
    private:

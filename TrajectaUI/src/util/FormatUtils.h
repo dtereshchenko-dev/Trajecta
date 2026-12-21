@@ -1,12 +1,22 @@
 #pragma once
 
 #include <QString>
+#include <QVariantMap>
 #include <QVector3D>
 #include <cmath>
 #include "orbital_core/Types.h"
+#include "orbital_core/RelativeState.h"
 #include "orbital_core/Vec3D.h"
 
 namespace FormatUtils {
+
+	inline QVariantMap relativeDynamics(const orbital_core::RelativeState& state)
+	{
+		return {{"energy", state.energyKm2PerS2()},
+		        {"bindingStatus", QString::fromLatin1(state.bindingStatus().data())},
+		        {"hillRadiusKm", state.hillRadiusKm()},
+		        {"hillRatio", state.hillRatio()}};
+	}
 
 	inline QString ra(double rad)
 	{

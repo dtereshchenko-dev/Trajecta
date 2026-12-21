@@ -1,6 +1,7 @@
 #include "fit/OrbitFitModel.h"
 #include "fit/FitCancellation.h"
 #include "TwoBodyPropagation.h"
+#include "orbital_core/TimeScale.h"
 #include "orbital_core/Types.h"
 #include "obs/LightDeflection.h"
 #include "obs/LightTimeSeries.h"
@@ -302,7 +303,8 @@ namespace orbital_core::fit {
 	}
 
 	std::vector<NBodyPropagator::StateVel> OrbitFitModel::receptionStates(const std::vector<double>& params,
-	                                                                      const NonGravModel& ng, std::stop_token cancel) const
+	                                                                      const NonGravModel& ng,
+	                                                                      std::stop_token cancel) const
 	{
 		auto orbit = orbitFromStateVector(params);
 
@@ -516,6 +518,61 @@ namespace orbital_core::fit {
 				J(i, j) = (fp[i] - fm[i]) / (2.0 * h);
 		}
 		return J;
+	}
+
+	OrbitFitModel::OutputTransport OrbitFitModel::transportToOutput(const Orbit_p& fitOrbit, double outputEpochJdTdb,
+	                                                                Eigen::Index jacobianColumns,
+	                                                                std::stop_token cancel) const
+	{
+		checkCancellation(cancel);
+		OutputTransport out;
+		if (outputEpochJdTdb <= 0.0 || std::abs(outputEpochJdTdb - fitOrbit->getEpoch()) <= 1e-6) {
+			out.orbit = fitOrbit;
+			out.jacobian.setIdentity(6, jacobianColumns);
+			return out;
+		}
+
+		const auto& ng = nbody_.nonGrav();
+		const auto r = fitOrbit->getR();
+		const auto v = fitOrbit->getV() * Constants::GAUSS_K;
+		const double epoch = fitOrbit->epochMjd();
+		const std::vector<double> target{time::mjdFromJd(outputEpochJdTdb)};
+		const auto singleState = [&](const auto& states) {
+			checkCancellation(cancel);
+			if (states.size() != 1)
+				throw std::runtime_error("No state at the requested output epoch");
+			return states.front();
+		};
+
+		NBodyPropagator::StateVel nominal;
+		if (jacobianColumns == 0) {
+			nominal = singleState(nbody_.propagateAllWithVelocityMjd(r, v, epoch, target, ng, cancel));
+		} else if (jacobianColumns == 6) {
+			const auto state = singleState(nbody_.propagateAllWithStmMjd(r, v, epoch, target, ng, nullptr, cancel));
+			nominal = {state.R, state.V};
+			out.jacobian = state.Phi;
+		} else {
+			if (jacobianColumns != 6 + ng.numFitParams())
+				throw std::invalid_argument("Output covariance non-gravitational parameter mismatch");
+			const auto state =
+			    singleState(nbody_.propagateAllWithStmAndSensMjd(r, v, epoch, target, ng, nullptr, cancel));
+			nominal = {state.R, state.V};
+			out.jacobian.resize(6, jacobianColumns);
+			out.jacobian.leftCols<6>() = state.Phi;
+			for (int col = 0; col < ng.numFitParams(); ++col)
+				out.jacobian.col(6 + col) = state.SensA.col(ng.sensitivityColumnForFitParameter(col));
+		}
+		if (jacobianColumns != 0) {
+			out.jacobian.middleCols<3>(3) *= Constants::GAUSS_K;
+			out.jacobian.bottomRows<3>() /= Constants::GAUSS_K;
+			if (!out.jacobian.allFinite())
+				throw std::runtime_error("Output covariance propagation returned a non-finite Jacobian");
+		}
+		out.orbit = make_orbit_from_states_vectors(StateVectors(nominal.R, nominal.V * (1.0 / Constants::GAUSS_K)),
+		                                           outputEpochJdTdb);
+		if (!out.orbit)
+			throw std::runtime_error("Cannot construct orbit at the requested output epoch");
+		return out;
 	}
 
 	Orbit_p OrbitFitModel::orbitFromStateVector(const std::vector<double>& params) const

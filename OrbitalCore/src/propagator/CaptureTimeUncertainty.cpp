@@ -1,7 +1,7 @@
 #include "orbital_core/RelativeMotion.h"
 
 #include "RelativeMotionInternal.h"
-#include "orbital_core/perturbations/PlanetaryPerturbations.h"
+#include "RelativeGeometry.h"
 #include "uncertainty/LinearizedCovariance.h"
 
 #include <algorithm>
@@ -113,9 +113,10 @@ namespace orbital_core {
 		epochs.reserve(indices.size());
 		for (auto i : indices)
 			epochs.push_back(samples[i].mjdTdb);
-		auto* source = getDefaultEphemerisSource();
+		auto* source = dynamic_cast<DE440Source*>(getDefaultEphemerisSource());
 		if (!source || !source->isAvailable())
 			return result;
+		const double mu = detail::RelativeGeometry(*source, request.planet).gm;
 		auto propagator = detail::relativeMotionPropagator(solution.forces, *source);
 		const auto states =
 		    propagator.propagateAllWithStmAndSensMjd(solution.position, solution.velocity, solution.epochMjdTdb, epochs,
@@ -129,12 +130,6 @@ namespace orbital_core {
 			if (!std::isfinite(difference) || difference > std::max(1e-8, sample.distanceAu * 1e-5))
 				return result;
 		}
-		double mu = 0;
-		for (const auto& body : forces::detail::kPerturbers)
-			if (body.planet == request.planet)
-				mu = body.gm;
-		if (!(mu > 0))
-			return result;
 		const auto gradient = [&](std::size_t sampleIndex, bool energy) -> Eigen::RowVectorXd {
 			const auto pos = static_cast<std::size_t>(std::lower_bound(indices.begin(), indices.end(), sampleIndex) -
 			                                          indices.begin());

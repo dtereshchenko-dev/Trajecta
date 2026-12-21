@@ -5,10 +5,15 @@ The Earth binary PCK files `earth_historic.bpc`, `earth_latest.bpc` and
 terrestrial stations and Earth-fixed crossing coordinates. Their observed and predictive coverage and
 accuracy differ. Source: [NAIF generic PCK kernels](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/).
 
-The current CI and installer inputs use the following NAIF files, renamed for
-use by Trajecta. The binary data are not modified. These large files are ignored
-by Git; CI downloads a fixed copy from the [CI Earth PCK data release](https://github.com/dtereshchenko-dev/Trajecta/releases/tag/ci-earth-pck-20261112)
-and checks the hashes below.
+Git ignores the three binary PCK files. CI downloads fixed copies from the
+[CI Earth PCK data release](https://github.com/dtereshchenko-dev/Trajecta/releases/tag/ci-earth-pck-20261112)
+and checks the hashes below. The files are renamed for Trajecta without
+changing the binary data.
+
+Local Windows and Linux installer builds package the files present in
+`data/earth_orientation/`. To reproduce the CI inputs, check their SHA-256
+hashes against the table before packaging. The name `earth_latest.bpc`
+alone does not identify a particular release.
 
 | Local file | NAIF source file | SHA-256 |
 | --- | --- | --- |

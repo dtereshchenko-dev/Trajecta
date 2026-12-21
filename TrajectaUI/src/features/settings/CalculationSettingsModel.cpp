@@ -53,7 +53,7 @@ QString CalculationSettingsModel::validationError() const
 	if (!std::isfinite(step) || step < 1e-6)
 		return tr("Integrator: initial step must be at least 0.000001 days.");
 	if (m_perturbations.enabled() && !orbital_core::planetaryEphemerisAvailable())
-		return tr("Integrator: DE440 is unavailable.");
+		return tr("Integrator: planetary ephemeris is unavailable.");
 	if (m_perturbations.enabled() && m_perturbations.useSb441() && !orbital_core::asteroidEphemerisAvailable())
 		return tr("Perturbations: SB441 is unavailable.");
 	const int relativity = static_cast<int>(m_perturbations.forceModel().relativity);

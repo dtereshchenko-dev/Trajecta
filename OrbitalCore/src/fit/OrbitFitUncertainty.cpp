@@ -174,75 +174,18 @@ namespace orbital_core::fit {
 		return out;
 	}
 
-	OrbitFitUncertainty::OutputTransport OrbitFitUncertainty::outputTransport(const std::vector<double>& params,
-	                                                                          double fitEpochTdb, double outputEpochTdb,
-	                                                                          std::stop_token cancel) const
-	{
-		checkCancellation(cancel);
-		const Eigen::Index nParams = static_cast<Eigen::Index>(params.size());
-		if (nParams < 6)
-			throw std::invalid_argument("Output covariance requires a six-dimensional state");
-		OutputTransport out;
-		out.state.assign(params.begin(), params.begin() + 6);
-		out.jacobian.setZero(6, nParams);
-		out.jacobian.leftCols<6>().setIdentity();
-		if (outputEpochTdb == fitEpochTdb)
-			return out;
-
-		NonGravModel ng = model_.propagator().nonGrav();
-		NonGravProfile::updateFromParams(ng, params, 6);
-		const Vec3D r(params[0], params[1], params[2]);
-		const Vec3D v = Vec3D(params[3], params[4], params[5]) * Constants::GAUSS_K;
-		Vec3D outputR, outputV;
-		if (nParams > 6) {
-			if (nParams - 6 != ng.numFitParams())
-				throw std::invalid_argument("Output covariance non-gravitational parameter mismatch");
-			const auto states = model_.propagator().propagateAllWithStmAndSensMjd(r, v, fitEpochTdb - 2400000.5,
-			                                                                      {outputEpochTdb - 2400000.5}, ng);
-			checkCancellation(cancel);
-			if (states.size() != 1)
-				throw std::runtime_error("Output covariance propagation returned no state");
-			const auto& state = states.front();
-			outputR = state.R;
-			outputV = state.V;
-			out.jacobian.leftCols<6>() = state.Phi;
-			for (Eigen::Index col = 6; col < nParams; ++col)
-				out.jacobian.col(col) = state.SensA.col(ng.sensitivityColumnForFitParameter(static_cast<int>(col - 6)));
-		} else {
-			const auto states = model_.propagator().propagateAllWithStmMjd(r, v, fitEpochTdb - 2400000.5,
-			                                                               {outputEpochTdb - 2400000.5}, ng);
-			checkCancellation(cancel);
-			if (states.size() != 1)
-				throw std::runtime_error("Output covariance propagation returned no state");
-			outputR = states.front().R;
-			outputV = states.front().V;
-			out.jacobian = states.front().Phi;
-		}
-		out.jacobian.middleCols<3>(3) *= Constants::GAUSS_K;
-		out.jacobian.bottomRows<3>() /= Constants::GAUSS_K;
-		outputV /= Constants::GAUSS_K;
-		out.state = {outputR.x, outputR.y, outputR.z, outputV.x, outputV.y, outputV.z};
-		if (!out.jacobian.allFinite() ||
-		    !std::all_of(out.state.begin(), out.state.end(), [](double value) { return std::isfinite(value); }))
-			throw std::runtime_error("Output covariance propagation returned a non-finite state");
-		return out;
-	}
-
 	OrbitFitUncertainty::CometaryDerivatives OrbitFitUncertainty::computeCometaryDerivatives(
-	    const std::vector<double>& params, const Orbit& fitOrbit, const Orbit& displayOrbit,
-	    std::stop_token cancel) const
+	    const OrbitFitModel::OutputTransport& transport)
 	{
-		checkCancellation(cancel);
 		CometaryDerivatives out;
-		const int nParams = static_cast<int>(params.size());
+		const auto& displayOrbit = *transport.orbit;
+		const auto nParams = transport.jacobian.cols();
 		const double nan = std::numeric_limits<double>::quiet_NaN();
 		out.cotJ.setConstant(6, nParams, nan);
 		out.regularQualityJ.setConstant(3, nParams, nan);
 		out.epochJdTdb = displayOrbit.getEpoch();
 		if (nParams < 6)
 			return out;
-		const auto transport = outputTransport(params, fitOrbit.getEpoch(), out.epochJdTdb, cancel);
-		out.stateJ = transport.jacobian;
 
 		cometary::Vector6 nominalCot;
 		nominalCot << displayOrbit.getPerigee(), displayOrbit.getExcentricity(), displayOrbit.getInclination(),
@@ -252,15 +195,6 @@ namespace orbital_core::fit {
 		const auto qualityJacobian = regularQualityJacobianCot(nominalCot);
 		if (!localCotJacobian || !qualityJacobian)
 			return out;
-
-		if (out.epochJdTdb == fitOrbit.getEpoch()) {
-			out.cotJ.setZero();
-			out.cotJ.leftCols<6>() = *localCotJacobian;
-			out.cotJ.middleCols<3>(3) *= Constants::GAUSS_K;
-			out.regularQualityJ = *qualityJacobian * out.cotJ;
-			out.valid = out.cotJ.allFinite() && out.regularQualityJ.allFinite();
-			return out;
-		}
 
 		cometary::Matrix6 localCanonicalJacobian = *localCotJacobian;
 		localCanonicalJacobian.rightCols<3>() *= Constants::GAUSS_K;
@@ -354,29 +288,17 @@ namespace orbital_core::fit {
 	}
 
 	OrbitFitUncertainty::ElementDerivatives OrbitFitUncertainty::computeElementDerivatives(
-	    const std::vector<double>& params, const Orbit& orbit, std::stop_token cancel) const
+	    const OrbitFitModel::OutputTransport& transport, std::stop_token cancel)
 	{
 		ElementDerivatives out;
-		const int nParams = static_cast<int>(params.size());
-		out.elemJ.resize(6, nParams);
-		out.qualityElemJ.resize(9, nParams);
-		out.elemJ.setZero();
-		out.qualityElemJ.setZero();
-
-		const double fitEpochTdb = orbit.getEpoch();
-		const double targetEpochTdb =
-		    outputEpochTdb_ > 0.0 && std::abs(outputEpochTdb_ - fitEpochTdb) > 1e-6 ? outputEpochTdb_ : fitEpochTdb;
-		const auto transport = outputTransport(params, fitEpochTdb, targetEpochTdb, cancel);
-		out.stateJ = transport.jacobian;
+		const auto nominal = OrbitFitModel::stateVectorFromOrbit(*transport.orbit);
 		Eigen::Matrix<double, 6, 6> localElementJ;
 		Eigen::Matrix<double, 9, 6> localQualityJ;
 		auto convert = [&](const std::vector<double>& state) -> std::pair<std::vector<double>, std::vector<double>> {
 			checkCancellation(cancel);
-			const auto orbAt = targetEpochTdb == fitEpochTdb
-			                       ? model_.orbitFromStateVector(state)
-			                       : make_orbit_from_states_vectors(StateVectors(Vec3D(state[0], state[1], state[2]),
-			                                                                     Vec3D(state[3], state[4], state[5])),
-			                                                        targetEpochTdb);
+			const auto orbAt = make_orbit_from_states_vectors(
+			    StateVectors(Vec3D(state[0], state[1], state[2]), Vec3D(state[3], state[4], state[5])),
+			    transport.orbit->getEpoch());
 			if (!orbAt)
 				throw std::runtime_error("Output covariance element conversion failed");
 			return {orbitalElements(*orbAt), qualityCovarianceElements(*orbAt)};
@@ -397,9 +319,9 @@ namespace orbital_core::fit {
 		};
 
 		for (int j = 0; j < 6; ++j) {
-			const double h = std::max(1.0e-7, 1.0e-5 * std::abs(transport.state[j]));
+			const double h = std::max(1.0e-7, 1.0e-5 * std::abs(nominal[j]));
 
-			auto xp = transport.state, xm = transport.state;
+			auto xp = nominal, xm = nominal;
 			xp[j] += h;
 			xm[j] -= h;
 
@@ -490,7 +412,7 @@ namespace orbital_core::fit {
 		out.elliptical = true;
 
 		constexpr double kDaysYr = 365.25;
-		constexpr double kUconst = 1.49;
+		const double kUconst = std::log(648000.0) / 9.0;
 		constexpr double kRunoffCoeff = 3.0 * 3600.0 * (180.0 / Constants::PI) * Constants::GAUSS_K;
 
 		const double a = orbit.getSemiMajorAxis();
@@ -511,7 +433,7 @@ namespace orbital_core::fit {
 		if (!(out.runoff > 0.0) || !std::isfinite(out.runoff))
 			return out;
 
-		out.u = std::log(out.runoff) / kUconst + 1.0;
+		out.u = std::clamp(std::floor(std::log(out.runoff) / kUconst) + 1.0, 0.0, 9.0);
 		out.valid = std::isfinite(out.u);
 		return out;
 	}
@@ -531,7 +453,7 @@ namespace orbital_core::fit {
 		}
 
 		LOG_INFO << std::scientific << std::setprecision(3) << "Orbit quality: runoff = " << metrics.runoff
-		         << " arcsec → U = " << std::fixed << std::setprecision(2) << metrics.u;
+		         << " arcsec → U = " << static_cast<int>(metrics.u);
 	}
 
 	std::vector<double> OrbitFitUncertainty::orbitalElements(const Orbit& orbit)

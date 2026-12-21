@@ -20,9 +20,15 @@ or **Close Approaches** to study a planetary encounter.
 
 ## Relative motion
 
-**Relative motion** follows the nominal orbit relative to the selected
-planet. It uses the current solution and its force model, including any fitted
-non-gravitational parameters.
+**Relative motion** follows the nominal orbit relative to the selected body.
+It propagates the fitted state from the fit epoch using the solution's force
+model, including any fitted non-gravitational parameters.
+
+From a [planetocentric solution](../../orbit-determination/#choosing-the-orbit-centre),
+**View relative motion** opens this panel with the same centre selected.
+You can also open it directly and choose a centre independently of **Auto**.
+Check the dates and select **Calculate trajectory** to compute the path and
+search for temporary captures.
 
 To explore the Earth encounter of 2026 QQ8:
 
@@ -38,14 +44,15 @@ To explore the Earth encounter of 2026 QQ8:
 ![2026 QQ8 relative to Earth in the Sun–planet rotating frame](../../../assets/orbit-3d/2026qq8-rotating.png)
 
 The toolbar has controls to reset the view and look down on the reference
-plane. Use the timeline to select an epoch or play the motion. The Sun
-indicator shows the Sun's direction in the current view.
+plane. Use the timeline to select an epoch or play the motion. The direction
+indicator points towards the Sun, or towards Earth for a lunar orbit.
 
 The two reference frames show the same calculated motion from different
 viewpoints:
 
 - **Sun–planet rotating** turns with the planet's motion around the Sun.
-  The Sun remains on the same side of the planet in this frame.
+  The Sun remains on the same side of the planet in this frame. For the Moon,
+  **Earth–Moon rotating** uses the Earth–Moon direction instead.
 - **Planet-centered inertial** keeps the axes fixed in the J2000 ecliptic
   frame while the Sun's direction changes.
 
@@ -57,16 +64,22 @@ the underlying trajectory does not change.
 ## Reading the view
 
 The point on the path marks the object at the selected epoch. **At selected
-epoch** shows its distance from the planet, the approximate Hill radius and
-the planet-relative two-body specific energy. These values use the nearest
-trajectory sample.
+epoch** uses the nearest trajectory sample, not necessarily the epoch of
+the elements in **Solution**. **Distance** is measured from the selected
+origin, not from the surface. Even at the closest point you can select, the
+sampled distance can differ from the minimum in **Close Approaches**.
+
+**Two-body energy** and **Binding status** use the inertial relative velocity
+in either view. **Distance / Hill radius** is below 1 inside the approximate
+Hill sphere. A sample can be **Bound** outside that sphere; the capture
+search uses a separate distance limit.
 
 The trajectory colours distinguish non-negative energy, negative energy
 within three Hill radii, and negative energy farther away. The dashed circle
 is an approximate Hill-radius guide; the L1 and L2 markers show approximate
-positions along the Sun–planet direction. The circle faces the camera, so a
-crossing in the view alone does not establish a crossing of the three-dimensional
-Hill sphere. For Earth, the Moon's sampled path is also shown.
+positions along the Sun–planet or Earth–Moon direction. The circle faces the
+camera, so a crossing in the view alone does not establish a crossing of the
+three-dimensional Hill sphere. For Earth, the Moon's sampled path is also shown.
 
 ## Temporary capture
 
@@ -81,8 +94,8 @@ Each event shows its start, end and duration, as well as turns in both frames:
 - **Travel** adds the absolute angular changes, including any reversals.
 
 Inertial turns are measured in the J2000 ecliptic plane; rotating turns use
-the moving Sun–planet orbital plane. These projected angles are not necessarily
-counts of complete three-dimensional revolutions.
+the moving Sun–planet or Earth–Moon orbital plane. These projected angles
+are not necessarily counts of complete three-dimensional revolutions.
 
 Start and end uncertainties are displayed as linearized 3σ estimates when
 available. They describe local uncertainty for the adopted orbit and force
