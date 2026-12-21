@@ -1,9 +1,12 @@
-import { defineConfig } from 'astro/config';
+import { defineConfig, sharpImageService } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
 export default defineConfig({
   site: 'https://dtereshchenko-dev.github.io',
   base: '/Trajecta/docs',
+  image: {
+    service: sharpImageService({ webp: { lossless: true } }),
+  },
   redirects: {
     '/verification/dynamics-apophis/': '/Trajecta/docs/numerical-investigations/apophis-2029/',
   },
